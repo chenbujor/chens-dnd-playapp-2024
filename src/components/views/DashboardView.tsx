@@ -745,7 +745,7 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
               <HidePanelButton label="Action Economy Summary" onHide={() => hidePanel('action-summary')} />
             </div>
             <div className="ink-divider my-1.5" />
-            <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-2 gap-1.5 lg:grid-cols-4">
               {(['Action', 'Bonus Action', 'Reaction', 'Free / Movement'] as const).map((slot) => (
                 <div key={slot} className="stat-block rounded-sm p-2">
                   <div className="font-display text-xs text-ink">{slot}</div>

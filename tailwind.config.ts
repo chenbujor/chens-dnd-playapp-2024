@@ -9,7 +9,7 @@ export default {
     container: {
       center: true,
       padding: {
-        DEFAULT: "0.75rem",
+        DEFAULT: "0.5rem",
         sm: "1.5rem",
       },
       screens: { "2xl": "1400px" },

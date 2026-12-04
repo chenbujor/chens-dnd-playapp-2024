@@ -792,8 +792,21 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
   // Ref to latest cycleDeck for the non-passive native wheel listener
   const cycleDeckRef = useRef<(deckId: string, delta: 1 | -1) => void>(() => {});
+  // Ref to latest viewport for native multi-touch pinch-to-zoom
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const updateActiveBoardRef = useRef(updateActiveBoard);
+  updateActiveBoardRef.current = updateActiveBoard;
+  const pinchRef = useRef<{
+    startDist: number;
+    startMidX: number;
+    startMidY: number;
+    origX: number;
+    origY: number;
+    origZoom: number;
+  } | null>(null);
 
-  // Non-passive native wheel listener so scrolling on the canvas/decks NEVER scrolls the page
+  // Non-passive native wheel & multi-touch pinch-to-zoom listeners so scrolling/pinching NEVER zooms or scrolls the whole app
   useEffect(() => {
     const el = canvasRef.current;
     if (!el) return;
@@ -823,12 +836,81 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         };
       });
     };
+
+    const getTouchMetrics = (touches: TouchList) => {
+      const rect = el.getBoundingClientRect();
+      const t0 = touches[0];
+      const t1 = touches[1];
+      const dx = t1.clientX - t0.clientX;
+      const dy = t1.clientY - t0.clientY;
+      return {
+        dist: Math.max(10, Math.hypot(dx, dy)),
+        midX: (t0.clientX + t1.clientX) / 2 - rect.left,
+        midY: (t0.clientY + t1.clientY) / 2 - rect.top,
+      };
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        // Cancel any single-finger pan or node drag so pinching stays rock-solid
+        panDragRef.current = null;
+        nodeDragRef.current = null;
+        setDraggingNodePos(null);
+        const { dist, midX, midY } = getTouchMetrics(e.touches);
+        const vp = viewportRef.current;
+        pinchRef.current = {
+          startDist: dist,
+          startMidX: midX,
+          startMidY: midY,
+          origX: vp.x,
+          origY: vp.y,
+          origZoom: vp.zoom,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length >= 2 && pinchRef.current) {
+        e.preventDefault();
+        const p = pinchRef.current;
+        const { dist, midX, midY } = getTouchMetrics(e.touches);
+        const nextZoom = Math.max(0.15, Math.min(2.2, p.origZoom * (dist / p.startDist)));
+        const worldX = (p.startMidX - p.origX) / p.origZoom;
+        const worldY = (p.startMidY - p.origY) / p.origZoom;
+        setViewport({
+          x: midX - worldX * nextZoom,
+          y: midY - worldY * nextZoom,
+          zoom: nextZoom,
+        });
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (pinchRef.current && e.touches.length < 2) {
+        pinchRef.current = null;
+        const vp = viewportRef.current;
+        updateActiveBoardRef.current((b) => ({ ...b, viewport: vp }), false);
+      }
+    };
+
     el.addEventListener('wheel', onNativeWheel, { passive: false });
-    return () => el.removeEventListener('wheel', onNativeWheel);
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+    return () => {
+      el.removeEventListener('wheel', onNativeWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
   }, []);
 
   // Canvas pointer down -> pan, box select, or lasso select
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
+    if (pinchRef.current) return;
     if (e.button !== 0 && e.button !== 1) return;
     if (connectingFromId || connectingFromIds) {
       setConnectingFromId(null);
@@ -862,6 +944,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   };
 
   const handleCanvasPointerMove = (e: React.PointerEvent) => {
+    if (pinchRef.current) return;
     const el = canvasRef.current;
     if ((connectingFromId || connectingFromIds) && el) {
       const rect = el.getBoundingClientRect();
@@ -1136,6 +1219,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
   // Start dragging a top-level node (or all multi-selected nodes together)
   const handleNodePointerDown = (e: React.PointerEvent, node: InvestigationBoardNode) => {
+    if (pinchRef.current) return;
     if (e.button !== 0) return;
     e.stopPropagation();
 
@@ -3195,10 +3279,11 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           onPointerDown={handleCanvasPointerDown}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={handleCanvasPointerUp}
+          onPointerCancel={handleCanvasPointerUp}
           onDragOver={handleCanvasDragOver}
           onDrop={handleCanvasDrop}
           className={cn(
-            'relative flex-1 overflow-hidden select-none bg-parchment',
+            'relative flex-1 overflow-hidden select-none touch-none bg-parchment',
             connectingFromId || (sheetEditMode && (toolMode === 'box' || toolMode === 'lasso'))
               ? 'cursor-crosshair'
               : panDragRef.current
