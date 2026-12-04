@@ -1,0 +1,25 @@
+{
+  "name": "Chen's D&D Playapp 2024",
+  "short_name": "D&D Playapp",
+  "description": "Local-first D&D 2024 character sheet manager with automatic level scaling, spell slots, investigation boards, and Google Drive sync.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5ecd7",
+  "theme_color": "#8b2635",
+  "icons": [
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

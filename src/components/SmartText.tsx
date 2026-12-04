@@ -8,8 +8,6 @@ import { searchGlossary, type GlossaryEntry } from '@/lib/glossary';
  *
  * When the caret follows a `\word` fragment in the value, a small popover lists
  * matching glossary entries. Arrow keys / Enter / click pick; Esc / space dismisses.
- * Picking replaces the `\word` fragment with the chosen term's display name. The
- * inserted name is plain text — auto-matching at render time handles the underline.
  */
 
 interface UseAutocompleteResult {
@@ -22,13 +20,12 @@ interface UseAutocompleteResult {
 }
 
 const useGlossaryAutocomplete = (
-  value: string,
+  _value: string,
   setValue: (next: string) => void,
   inputRef: React.RefObject<HTMLInputElement | HTMLTextAreaElement>,
   onChangeProp?: (e: React.ChangeEvent<any>) => void,
 ): UseAutocompleteResult => {
   const glossary = useAppStore((s) => s.library.glossary);
-  const customs = useAppStore((s) => s.library.custom);
 
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState('');
@@ -37,13 +34,12 @@ const useGlossaryAutocomplete = (
 
   const matches = React.useMemo<GlossaryEntry[]>(() => {
     if (!open) return [];
-    return searchGlossary(glossary, customs, query, 8);
-  }, [open, glossary, customs, query]);
+    return searchGlossary(glossary, query, 8);
+  }, [open, glossary, query]);
 
   const detectTrigger = (el: HTMLInputElement | HTMLTextAreaElement) => {
     const caret = el.selectionStart ?? 0;
     const before = el.value.slice(0, caret);
-    // Match the most recent backslash that has only word chars after it.
     const m = /\\([A-Za-z]*)$/.exec(before);
     if (!m) {
       setOpen(false);
@@ -52,7 +48,6 @@ const useGlossaryAutocomplete = (
     setQuery(m[1]);
     setHighlight(0);
     setOpen(true);
-    // Anchor below the input bounding rect (close enough; avoids canvas measuring).
     const rect = el.getBoundingClientRect();
     setAnchorRect({ top: rect.bottom + window.scrollY + 4, left: rect.left + window.scrollX + 8 });
   };
@@ -69,7 +64,6 @@ const useGlossaryAutocomplete = (
     const next = before.slice(0, start) + entry.name + after;
     setValue(next);
     setOpen(false);
-    // restore caret after the inserted name
     requestAnimationFrame(() => {
       const pos = start + entry.name.length;
       el.focus();
@@ -138,10 +132,6 @@ const useGlossaryAutocomplete = (
   return { popover, handlers: { onChange, onKeyDown, onBlur } };
 };
 
-// ---------------------------------------------------------------------------
-// SmartTextarea
-// ---------------------------------------------------------------------------
-
 export interface SmartTextareaProps
   extends Omit<React.TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
   value: string;
@@ -178,10 +168,6 @@ export const SmartTextarea = React.forwardRef<HTMLTextAreaElement, SmartTextarea
   },
 );
 SmartTextarea.displayName = 'SmartTextarea';
-
-// ---------------------------------------------------------------------------
-// SmartInput
-// ---------------------------------------------------------------------------
 
 export interface SmartInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'> {

@@ -1,152 +1,648 @@
 import { create } from 'zustand';
-import { persist, createJSONStorage, type StateStorage } from 'zustand/middleware';
-
-const STORAGE_KEY = 'dnd2024-vault';
-
-// Track the write sequence we last observed/wrote, to detect cross-tab races.
-let lastSeenSeq = 0;
-let storageListenerAttached = false;
-
-const guardedLocalStorage: StateStorage = {
-  getItem: (name) => {
-    if (typeof window === 'undefined') return null;
-    const raw = window.localStorage.getItem(name);
-    if (raw && name === STORAGE_KEY) {
-      try {
-        const parsed = JSON.parse(raw);
-        const seq = Number(parsed?.state?._writeSeq) || 0;
-        if (seq > lastSeenSeq) lastSeenSeq = seq;
-      } catch { /* ignore */ }
-    }
-    return raw;
-  },
-  setItem: (name, value) => {
-    if (typeof window === 'undefined') return;
-    if (name === STORAGE_KEY) {
-      // Check if another tab wrote a newer payload than what we last saw.
-      const existingRaw = window.localStorage.getItem(name);
-      if (existingRaw) {
-        try {
-          const existing = JSON.parse(existingRaw);
-          const existingSeq = Number(existing?.state?._writeSeq) || 0;
-          if (existingSeq > lastSeenSeq) {
-            // Another tab has newer data — don't clobber. Pull it in instead.
-            lastSeenSeq = existingSeq;
-            // Defer rehydrate so we don't recurse inside the current set().
-            queueMicrotask(() => {
-              try { (useAppStore as any).persist?.rehydrate?.(); } catch { /* ignore */ }
-            });
-            return;
-          }
-        } catch { /* ignore parse errors and proceed with write */ }
-      }
-      // Stamp our write with an incremented seq so other tabs notice.
-      try {
-        const parsed = JSON.parse(value);
-        if (parsed && typeof parsed === 'object') {
-          parsed.state = parsed.state ?? {};
-          const nextSeq = Math.max(lastSeenSeq, Number(parsed.state._writeSeq) || 0) + 1;
-          parsed.state._writeSeq = nextSeq;
-          lastSeenSeq = nextSeq;
-          window.localStorage.setItem(name, JSON.stringify(parsed));
-          return;
-        }
-      } catch { /* fall through to plain write */ }
-    }
-    window.localStorage.setItem(name, value);
-  },
-  removeItem: (name) => {
-    if (typeof window === 'undefined') return;
-    window.localStorage.removeItem(name);
-  },
-};
+import { persist, createJSONStorage } from 'zustand/middleware';
 import type {
-  Character, AbilityKey, CharacterFeature, SpellEntry, Weapon, InventoryItem,
-  GlossaryTerm, CustomEntry, Library, LibraryCategory,
-  LibraryAction, CharacterAction, ClassEntry, SubclassEntry,
+  Character,
+  AbilityKey,
+  CharacterFeature,
+  SpellEntry,
+  InventoryItem,
+  GlossaryTerm,
+  Library,
+  LibraryCategory,
+  CharacterAction,
+  ClassEntry,
+  SubclassEntry,
+  SourceType,
+  BackgroundEntry,
+  ResourceCost,
+  WeaponAmmo,
 } from './types';
-import { CLASSES, CONDITIONS, SAMPLE_SPELLS } from './srd';
-import { hpMax, spellSlotsFor, pactSlotsFor, evalFormula, computeRecharge } from './rules';
+import {
+  SEED_CLASSES,
+  SEED_SPECIES,
+  SEED_BACKGROUNDS,
+  SEED_SPELLS,
+  SEED_ITEMS,
+  SEED_FEATURES,
+  SEED_BASIC_ACTIONS,
+  SEED_GLOSSARY,
+  getToolChoicesForCategory,
+} from './srd';
+import { deriveCharacter, hpMax, evalFormula, evalFeatureMaxUses, evalClassResourceMax, computeRecharge, SKILLS, isSpellSourceOrphaned } from './rules';
+import { codexStorage, STORAGE_KEY } from './storage';
 
-const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
-const seedGlossary = (): GlossaryTerm[] =>
-  CONDITIONS.map((c) => ({ id: c.id, name: c.name, description: c.description }));
+const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
-const seedActions = (): LibraryAction[] => [
-  {
-    id: 'shove',
-    name: 'Shove',
-    description: 'Replace one of the attacks of your Attack action with a Strength (Athletics) check vs. the target\'s Athletics or Acrobatics. On a success, push 5 ft or knock prone.',
-    actionTime: 'action',
-    range: '5 ft',
-    skill: 'athletics',
-    proficient: true,
-  },
-  {
-    id: 'grapple',
-    name: 'Grapple',
-    description: 'Replace one attack with a Strength (Athletics) check vs. the target\'s Athletics or Acrobatics. On a success, the target has the Grappled condition.',
-    actionTime: 'action',
-    range: '5 ft',
-    skill: 'athletics',
-    proficient: true,
-  },
-  {
-    id: 'unarmed-strike',
-    name: 'Unarmed Strike',
-    description: 'Make a melee attack roll against a creature within 5 ft. On a hit, the target takes bludgeoning damage equal to 1 + your Strength modifier.',
-    actionTime: 'action',
-    range: '5 ft',
-    ability: 'str',
-    proficient: true,
-    damageDice: '1',
-    damageType: 'bludgeoning',
-  },
-];
+/** Matches an ammoType label (e.g. "Arrows", "Bolts", "Bullets") against an existing non-weapon inventory item. */
+export const findMatchingAmmoItem = (
+  inventory: InventoryItem[],
+  ammoType: string,
+): InventoryItem | undefined => {
+  const needle = ammoType.trim().toLowerCase();
+  if (!needle) return undefined;
+  const nonWeapons = inventory.filter((i) => !i.weapon);
+  return (
+    nonWeapons.find((i) => i.name.trim().toLowerCase() === needle) ??
+    nonWeapons.find((i) => {
+      const n = i.name.trim().toLowerCase();
+      return n.includes(needle) || needle.includes(n);
+    })
+  );
+};
 
-const seedBasicActions = (): import('./types').BasicActionEntry[] => [
-  { id: 'ba-attack', name: 'Attack', slot: 'action', meta: 'Standard combat action', description: 'Make one melee or ranged attack. Some features (like Extra Attack) let you make more.', builtin: true },
-  { id: 'ba-unarmed', name: 'Unarmed Strike', slot: 'action', meta: 'Melee · 5 ft', description: 'Choose Damage, Grapple, or Shove. Damage: melee attack, 1 + STR bludgeoning. Grapple: target makes STR or DEX save vs your Unarmed Strike DC (8 + STR + PB), on fail it is Grappled. Shove: same save, push 5 ft or knock Prone.', builtin: true },
-  { id: 'ba-dash', name: 'Dash', slot: 'action', description: 'Gain extra movement equal to your Speed for the current turn.', builtin: true },
-  { id: 'ba-disengage', name: 'Disengage', slot: 'action', description: 'Your movement doesn\'t provoke Opportunity Attacks for the rest of the turn.', builtin: true },
-  { id: 'ba-dodge', name: 'Dodge', slot: 'action', description: 'Until the start of your next turn, attack rolls against you have Disadvantage (if you can see the attacker) and you have Advantage on DEX saves. Lost if Incapacitated or Speed 0.', builtin: true },
-  { id: 'ba-help', name: 'Help', slot: 'action', description: 'Aid an ally: give them Advantage on their next ability check (within 5 ft, before your next turn) OR Advantage on the next attack roll against a creature within 5 ft of you.', builtin: true },
-  { id: 'ba-hide', name: 'Hide', slot: 'action', description: 'Make a DEX (Stealth) check while out of any enemy\'s line of sight to gain the Invisible condition.', builtin: true },
-  { id: 'ba-influence', name: 'Influence', slot: 'action', meta: 'Social', description: 'Interact socially to change a creature\'s attitude. The DM may call for a Charisma check (Deception, Intimidation, Performance, or Persuasion) or Wisdom (Animal Handling).', builtin: true },
-  { id: 'ba-magic', name: 'Magic', slot: 'action', description: 'Cast a spell with a casting time of an action, or use a magic feature that requires a Magic action.', builtin: true },
-  { id: 'ba-ready', name: 'Ready', slot: 'action', description: 'Choose a trigger and a prepared action or movement. When the trigger occurs before the start of your next turn, you may use your Reaction to act. Concentration is required.', builtin: true },
-  { id: 'ba-search', name: 'Search', slot: 'action', description: 'Make a Wisdom check (Insight, Medicine, Perception, or Survival) to look for something.', builtin: true },
-  { id: 'ba-study', name: 'Study', slot: 'action', description: 'Make an Intelligence check (Arcana, History, Investigation, Nature, or Religion) to recall lore or analyze.', builtin: true },
-  { id: 'ba-utilize', name: 'Utilize', slot: 'action', description: 'Use a non-magical object, such as drinking a potion you give to another creature or activating a mundane device.', builtin: true },
-  { id: 'ba-twf', name: 'Two-Weapon Fighting (offhand)', slot: 'bonus', description: 'After taking the Attack action with a Light weapon in one hand, use a Bonus Action to attack with a different Light weapon in the other hand. No ability mod on damage unless negative.', builtin: true },
-  { id: 'ba-opp', name: 'Opportunity Attack', slot: 'reaction', description: 'When a creature you can see moves out of your reach, use your Reaction to make one melee attack against it.', builtin: true },
-  { id: 'ba-ready-trig', name: 'Ready (triggered)', slot: 'reaction', description: 'When the trigger from a Ready action occurs, take the prepared action as your Reaction.', builtin: true },
-];
+/**
+ * Ensures a weapon with `ammo` is linked to a real InventoryItem in `inventory`.
+ * Links to an existing matching ammo stack if present; otherwise creates one in inventory and links it.
+ */
+const appendWeaponWithLinkedAmmo = (
+  inventory: InventoryItem[],
+  weaponItem: InventoryItem,
+): InventoryItem[] => {
+  const ammo = weaponItem.weapon?.ammo;
+  if (!ammo) return [...inventory, weaponItem];
+  if (ammo.ammoItemId && inventory.some((i) => i.id === ammo.ammoItemId)) {
+    return [...inventory, weaponItem];
+  }
+  const existing = findMatchingAmmoItem(inventory, ammo.ammoType);
+  if (existing) {
+    return [
+      ...inventory,
+      {
+        ...weaponItem,
+        weapon: {
+          ...weaponItem.weapon!,
+          ammo: { ...ammo, ammoItemId: existing.id },
+        },
+      },
+    ];
+  }
+  const ammoId = uid();
+  const ammoName = ammo.ammoType.trim() || 'Ammunition';
+  const newAmmoItem: InventoryItem = {
+    id: ammoId,
+    name: ammoName,
+    qty: Math.max(0, ammo.reserve ?? 20),
+    weight: 0.05,
+    description: `Ammunition for ${weaponItem.name}.`,
+  };
+  return [
+    ...inventory,
+    {
+      ...weaponItem,
+      weapon: {
+        ...weaponItem.weapon!,
+        ammo: { ...ammo, ammoItemId: ammoId },
+      },
+    },
+    newAmmoItem,
+  ];
+};
 
-const seedClasses = (): ClassEntry[] =>
-  CLASSES.map((c) => ({
-    ...c,
-    builtin: true,
-    features: [],
-    subclasses: [],
-  }));
-
-const emptyLibrary = (): Library => ({
-  glossary: seedGlossary(),
-  spells: [],
-  features: [],
-  items: [],
-  actions: seedActions(),
-  basicActions: seedBasicActions(),
-  custom: [],
-  classes: seedClasses(),
-  species: [],
-  backgrounds: [],
+export const emptyLibrary = (): Library => ({
+  classes: clone(SEED_CLASSES),
+  species: clone(SEED_SPECIES),
+  backgrounds: clone(SEED_BACKGROUNDS),
+  features: clone(SEED_FEATURES),
+  spells: clone(SEED_SPELLS),
+  items: clone(SEED_ITEMS),
+  basicActions: clone(SEED_BASIC_ACTIONS),
+  glossary: clone(SEED_GLOSSARY),
 });
 
+const mergeById = <T extends { id: string; name?: string }>(existing: T[] | undefined, seeds: T[]): T[] => {
+  const list = Array.isArray(existing) ? [...existing] : [];
+  const haveIds = new Set(list.map((x) => x.id));
+  for (const s of seeds) {
+    if (!haveIds.has(s.id)) {
+      list.push(clone(s));
+      haveIds.add(s.id);
+    }
+  }
+  return list;
+};
+
+/**
+ * Overrides any existing spell whose `id` or case-insensitive `name` matches a seed spell,
+ * appends all seed spells, and preserves any user-created custom spells not in `seeds`.
+ */
+const upsertSeedSpells = (existing: SpellEntry[] | undefined, seeds: SpellEntry[]): SpellEntry[] => {
+  const seedById = new Set(seeds.map((s) => s.id));
+  const seedByName = new Set(seeds.map((s) => s.name.trim().toLowerCase()));
+  const customOnly = (Array.isArray(existing) ? existing : []).filter(
+    (e) => e && !seedById.has(e.id) && !seedByName.has((e.name ?? '').trim().toLowerCase()),
+  );
+  return [...clone(seeds), ...customOnly].sort((a, b) => a.name.localeCompare(b.name));
+};
+
+/**
+ * Merges 2024 PHB seed classes and their default 2024 subclasses into the library,
+ * updating built-in class features and built-in subclasses while preserving any
+ * custom classes or custom subclasses created by the user.
+ */
+const upsertSeedClasses = (existing: ClassEntry[] | undefined, seeds: ClassEntry[]): ClassEntry[] => {
+  const list = Array.isArray(existing) ? existing : [];
+  const seedById = new Map(seeds.map((s) => [s.id, s]));
+  const result: ClassEntry[] = [];
+
+  for (const seed of seeds) {
+    const cur = list.find((c) => c.id === seed.id);
+    if (!cur) {
+      result.push(clone(seed));
+      continue;
+    }
+    const seedSubIds = new Set(seed.subclasses.map((sb) => sb.id));
+    const seedSubNames = new Set(seed.subclasses.map((sb) => sb.name.trim().toLowerCase()));
+    const customSubs = (cur.subclasses ?? []).filter(
+      (sb) => sb && !seedSubIds.has(sb.id) && !seedSubNames.has((sb.name ?? '').trim().toLowerCase()),
+    );
+    result.push({
+      ...clone(seed),
+      subclasses: [...clone(seed.subclasses), ...clone(customSubs)],
+    });
+  }
+
+  for (const c of list) {
+    if (c && !seedById.has(c.id)) {
+      result.push(clone(c));
+    }
+  }
+
+  return result;
+};
+
+/**
+ * Merges 2024 PHB seed feats/features into the library, updating built-in feats
+ * (including their ability-choice and spell grants) while preserving user-created entries.
+ */
+const upsertSeedFeatures = (existing: CharacterFeature[] | undefined, seeds: CharacterFeature[]): CharacterFeature[] => {
+  const seedById = new Set(seeds.map((s) => s.id));
+  const seedByName = new Set(seeds.map((s) => s.name.trim().toLowerCase()));
+  const customOnly = (Array.isArray(existing) ? existing : []).filter(
+    (e) => e && !seedById.has(e.id) && !seedByName.has((e.name ?? '').trim().toLowerCase()),
+  );
+  return [...clone(seeds), ...customOnly];
+};
+
+/**
+ * Materializes spells granted by active features and equipped/attuned items into `c.spells`
+ * with `linkedSource` metadata. Never removes existing spells when a source is lost,
+ * unequipped, unattuned, or switched — leaving them on `c.spells` so `isSpellSourceOrphaned`
+ * marks them red and deletable in the Grimoire.
+ */
+export function syncCharacterSpells(c: Character, library: Library): Character {
+  const spells: SpellEntry[] = [...(c.spells ?? [])];
+  const libSpells = library.spells ?? [];
+
+  const activeSources: Array<{
+    kind: 'feature' | 'item';
+    id: string;
+    name: string;
+    sourceType: SourceType;
+    grants: NonNullable<CharacterFeature['grants']>;
+  }> = [];
+
+  for (const f of c.features ?? []) {
+    if (!f.grants?.length) continue;
+    activeSources.push({
+      kind: 'feature',
+      id: f.id,
+      name: f.name,
+      sourceType: f.source ?? 'feat',
+      grants: f.grants,
+    });
+  }
+
+  for (const it of c.inventory ?? []) {
+    if (!it.grants?.length) continue;
+    if (it.equipped === false) continue;
+    if (it.attunable && !it.attuned) continue;
+    activeSources.push({
+      kind: 'item',
+      id: it.id,
+      name: it.name,
+      sourceType: 'item',
+      grants: it.grants,
+    });
+  }
+
+  let changed = false;
+
+  for (const src of activeSources) {
+    const effLvl = src.sourceType === 'class' ? (c.level ?? 1) : Math.max(1, c.level ?? 1);
+    for (const g of src.grants) {
+      if ((g.level ?? 1) > effLvl) continue;
+      const targetSpellId =
+        g.kind === 'spell'
+          ? g.librarySpellId
+          : g.kind === 'spell-choice'
+          ? g.chosenSpellId
+          : undefined;
+      if (!targetSpellId) continue;
+
+      const tmpl = libSpells.find(
+        (s) => s.id === targetSpellId || s.name.toLowerCase() === targetSpellId.toLowerCase(),
+      );
+      if (!tmpl) continue;
+
+      const existingIdx = spells.findIndex(
+        (sp) =>
+          sp.linkedSource?.kind === src.kind &&
+          sp.linkedSource?.id === src.id &&
+          sp.linkedSource?.grantId === g.id &&
+          (sp.linkedSource?.librarySpellId === tmpl.id ||
+            sp.name.toLowerCase() === tmpl.name.toLowerCase()),
+      );
+
+      if (existingIdx >= 0) {
+        const cur = spells[existingIdx];
+        if (
+          cur.linkedSource?.name !== src.name ||
+          cur.linkedSource?.librarySpellId !== tmpl.id
+        ) {
+          spells[existingIdx] = {
+            ...cur,
+            sourceLabel: cur.sourceLabel ?? src.name,
+            linkedSource: {
+              ...cur.linkedSource!,
+              name: src.name,
+              librarySpellId: tmpl.id,
+            },
+          };
+          changed = true;
+        }
+      } else {
+        // Avoid creating a duplicate spell card if the character already has an active (non-orphaned) copy of this spell
+        const activeSameNameIdx = spells.findIndex(
+          (sp) =>
+            sp.name.trim().toLowerCase() === tmpl.name.trim().toLowerCase() &&
+            !isSpellSourceOrphaned(sp, c).orphaned,
+        );
+        if (activeSameNameIdx >= 0) {
+          const cur = spells[activeSameNameIdx];
+          if ((g.alwaysPrepared ?? true) && (!cur.alwaysPrepared || !cur.prepared)) {
+            spells[activeSameNameIdx] = {
+              ...cur,
+              alwaysPrepared: true,
+              prepared: true,
+            };
+            changed = true;
+          }
+        } else {
+          spells.push({
+            ...clone(tmpl),
+            id: `linked-${src.kind}-${src.id}-${g.id}-${tmpl.id}-${uid()}`,
+            source: src.sourceType,
+            sourceLabel: src.name,
+            alwaysPrepared: g.alwaysPrepared ?? true,
+            prepared: true,
+            linkedSource: {
+              kind: src.kind,
+              id: src.id,
+              name: src.name,
+              grantId: g.id,
+              librarySpellId: tmpl.id,
+            },
+          });
+          changed = true;
+        }
+      }
+    }
+  }
+
+  return changed ? { ...c, spells } : c;
+}
+
+export function applyFeatureProficiencyGrants(
+  c: Character,
+  featuresToApply: CharacterFeature[],
+): Character {
+  let changed = false;
+  const profs = {
+    armor: [...(c.proficiencies?.armor ?? [])],
+    weapons: [...(c.proficiencies?.weapons ?? [])],
+    tools: [...(c.proficiencies?.tools ?? [])],
+    languages: [...(c.proficiencies?.languages ?? [])],
+  };
+  const nextSaves = [...(c.proficientSaves ?? [])];
+  const nextSkills = { ...(c.skills ?? {}) };
+
+  const addUniqueStr = (arr: string[], item: string) => {
+    const trimmed = item.trim();
+    if (!trimmed) return;
+    if (!arr.some((x) => x.trim().toLowerCase() === trimmed.toLowerCase())) {
+      arr.push(trimmed);
+      changed = true;
+    }
+  };
+
+  for (const f of featuresToApply) {
+    const pg = f.proficiencyGrants;
+    if (!pg) continue;
+    for (const a of pg.armor ?? []) addUniqueStr(profs.armor, a);
+    for (const w of pg.weapons ?? []) addUniqueStr(profs.weapons, w);
+    for (const t of pg.tools ?? []) addUniqueStr(profs.tools, t);
+    for (const st of pg.savingThrows ?? []) {
+      if (!nextSaves.includes(st)) {
+        nextSaves.push(st);
+        changed = true;
+      }
+    }
+    if (pg.allSkills) {
+      for (const sk of SKILLS) {
+        if (nextSkills[sk.id] !== 'prof' && nextSkills[sk.id] !== 'expert') {
+          nextSkills[sk.id] = 'prof';
+          changed = true;
+        }
+      }
+    }
+  }
+
+  if (!changed) return c;
+  return {
+    ...c,
+    proficiencies: profs,
+    proficientSaves: nextSaves,
+    skills: nextSkills,
+  };
+}
+
+/**
+ * Pure helper that synchronizes a character's `auto: true` features from the
+ * Codex Library (`classes`, `species`, `backgrounds`) based on the character's
+ * current `classId`, `subclassId`, `species`, `background`, and `level`.
+ * Preserves used charges and spell-choice selections.
+ */
+export function syncCharacterFeatures(c: Character, library: Library): Character {
+  const cls = library.classes?.find((cl) => cl.id === c.classId);
+  const sub = c.subclassId ? cls?.subclasses?.find((sb) => sb.id === c.subclassId) : undefined;
+  const sp = library.species?.find((s) => s.name.toLowerCase() === (c.species ?? '').trim().toLowerCase());
+  const bg = library.backgrounds?.find((b) => b.name.toLowerCase() === (c.background ?? '').trim().toLowerCase());
+
+  const expected: Array<{ libF: CharacterFeature; ref: string; source: SourceType; defaultLabel?: string }> = [];
+
+  const nonClassLevel = Math.max(1, c.level);
+  for (const f of cls?.features ?? []) {
+    if ((f.level ?? 1) <= c.level) {
+      expected.push({ libF: f, ref: `class:${c.classId}:${f.id}`, source: 'class', defaultLabel: cls?.name });
+    }
+  }
+  for (const f of sub?.features ?? []) {
+    if ((f.level ?? 1) <= c.level) {
+      expected.push({ libF: f, ref: `subclass:${sub!.id}:${f.id}`, source: 'class', defaultLabel: sub?.name });
+    }
+  }
+  for (const f of sp?.features ?? []) {
+    if ((f.level ?? 1) <= nonClassLevel) {
+      expected.push({ libF: f, ref: `species:${sp!.id}:${f.id}`, source: 'species', defaultLabel: sp?.name });
+    }
+  }
+  for (const f of bg?.features ?? []) {
+    if ((f.level ?? 1) <= nonClassLevel) {
+      expected.push({ libF: f, ref: `background:${bg!.id}:${f.id}`, source: 'background', defaultLabel: bg?.name });
+    }
+  }
+
+  const existing = c.features ?? [];
+  const rawKeptNonAuto = existing.filter((f) => !f.auto);
+  const libFeats = library.features ?? SEED_FEATURES;
+  const keptNonAuto: CharacterFeature[] = rawKeptNonAuto.map((cf) => {
+    const cfNameLower = (cf.name ?? '').trim().toLowerCase();
+    const seedFeat =
+      SEED_FEATURES.find(
+        (sf) => sf.id === cf.id || sf.name.trim().toLowerCase() === cfNameLower,
+      ) ??
+      libFeats.find(
+        (sf) => sf.id === cf.id || (sf.name ?? '').trim().toLowerCase() === cfNameLower,
+      );
+    if (!seedFeat) return cf;
+
+    const prevGrants = cf.grants ?? [];
+    const prevById = new Map(prevGrants.map((g) => [g.id, g]));
+    const seedGrantIds = new Set((seedFeat.grants ?? []).map((sg) => sg.id));
+
+    const mergedSeedGrants = (seedFeat.grants ?? []).map((sg) => {
+      const prev = prevById.get(sg.id);
+      if (!prev) return clone(sg);
+      return {
+        ...clone(sg),
+        ...(prev.uses ? { uses: prev.uses } : {}),
+        ...(sg.kind === 'ability-choice' && prev.kind === 'ability-choice'
+          ? { chosenAbility: prev.chosenAbility }
+          : {}),
+        ...(sg.kind === 'spell-choice' && prev.kind === 'spell-choice'
+          ? { chosenSpellId: prev.chosenSpellId }
+          : {}),
+        ...(sg.kind === 'skill-proficiency' && prev.kind === 'skill-proficiency'
+          ? { chosenSkillId: prev.chosenSkillId }
+          : {}),
+      };
+    });
+
+    // Also keep any user-added custom grants on this feat that aren't part of the seed
+    const customExtraGrants = prevGrants.filter((pg) => !seedGrantIds.has(pg.id));
+    const combinedGrants = [...mergedSeedGrants, ...customExtraGrants];
+
+    return {
+      ...cf,
+      description: cf.localOverride ? cf.description : (seedFeat.description || cf.description),
+      sourceLabel: cf.sourceLabel ?? seedFeat.sourceLabel,
+      usesFormula: cf.usesFormula ?? seedFeat.usesFormula,
+      reset: cf.reset && cf.reset !== 'none' ? cf.reset : seedFeat.reset,
+      options: seedFeat.options ? clone(seedFeat.options) : cf.options,
+      optionPrompt: seedFeat.optionPrompt ?? cf.optionPrompt,
+      optionChoicesCount: seedFeat.optionChoicesCount ?? cf.optionChoicesCount,
+      proficiencyGrants: seedFeat.proficiencyGrants
+        ? clone(seedFeat.proficiencyGrants)
+        : cf.proficiencyGrants,
+      grants: cf.localOverride ? (cf.grants ?? combinedGrants) : (combinedGrants.length > 0 ? combinedGrants : cf.grants),
+    };
+  });
+  const existingAutoByRef = new Map(
+    existing.filter((f) => f.auto && f.sourceRef).map((f) => [f.sourceRef!, f]),
+  );
+
+  const autoNext: CharacterFeature[] = expected.map(({ libF, ref, source, defaultLabel }) => {
+    const prev = existingAutoByRef.get(ref);
+    const chosenOptionIds = prev?.chosenOptionIds ?? libF.chosenOptionIds;
+    const optionSpellLinks = prev?.optionSpellLinks ?? libF.optionSpellLinks;
+    const prevGrantUsed = new Map(
+      (prev?.grants ?? []).map((g) => [g.id, g.uses?.used ?? 0]),
+    );
+    const prevGrantChoice = new Map(
+      (prev?.grants ?? [])
+        .filter((g) => g.kind === 'spell-choice')
+        .map((g) => [g.id, (g as { chosenSpellId?: string }).chosenSpellId]),
+    );
+    const prevAbilityChoice = new Map(
+      (prev?.grants ?? [])
+        .filter((g) => g.kind === 'ability-choice')
+        .map((g) => [g.id, (g as { chosenAbility?: AbilityKey }).chosenAbility]),
+    );
+    const prevSkillChoice = new Map(
+      (prev?.grants ?? [])
+        .filter((g) => g.kind === 'skill-proficiency')
+        .map((g) => [g.id, (g as { chosenSkillId?: string }).chosenSkillId]),
+    );
+
+    const activeOptionGrants =
+      libF.options && chosenOptionIds?.length
+        ? libF.options
+            .filter((o) => chosenOptionIds.includes(o.id))
+            .flatMap((o) => o.grants ?? [])
+        : [];
+    const combinedRawGrants = [...(libF.grants ?? []), ...activeOptionGrants];
+
+    const grants =
+      prev?.localOverride && prev.grants
+        ? prev.grants
+        : combinedRawGrants.length > 0
+        ? combinedRawGrants.map((g) => {
+            let next: typeof g = g;
+            if (g.uses) {
+              next = { ...g, uses: { ...g.uses, used: prevGrantUsed.get(g.id) ?? g.uses.used ?? 0 } } as typeof g;
+            }
+            if (g.kind === 'spell-choice' && prevGrantChoice.has(g.id)) {
+              next = { ...(next as typeof g & { kind: 'spell-choice' }), chosenSpellId: prevGrantChoice.get(g.id) };
+            }
+            if (g.kind === 'ability-choice' && prevAbilityChoice.has(g.id)) {
+              next = { ...(next as typeof g & { kind: 'ability-choice' }), chosenAbility: prevAbilityChoice.get(g.id) };
+            }
+            if (g.kind === 'skill-proficiency' && prevSkillChoice.has(g.id)) {
+              next = { ...(next as typeof g & { kind: 'skill-proficiency' }), chosenSkillId: prevSkillChoice.get(g.id) };
+            }
+            return next;
+          })
+        : undefined;
+    return {
+      ...libF,
+      ...(prev?.localOverride
+        ? {
+            name: prev.name,
+            description: prev.description,
+            usesFormula: prev.usesFormula,
+            reset: prev.reset,
+            rechargeFormula: prev.rechargeFormula,
+            localOverride: true,
+          }
+        : {}),
+      grants,
+      chosenOptionIds,
+      optionSpellLinks,
+      id: prev?.id ?? `auto-${ref}`,
+      source,
+      sourceLabel: (prev?.localOverride ? prev.sourceLabel : undefined) ?? libF.sourceLabel ?? defaultLabel,
+      used: prev?.used ?? 0,
+      auto: true,
+      sourceRef: ref,
+    };
+  });
+
+  const allFeatures = [...autoNext, ...keptNonAuto];
+  const withProfs = applyFeatureProficiencyGrants(
+    {
+      ...c,
+      features: allFeatures,
+    },
+    allFeatures,
+  );
+  return syncCharacterSpells(withProfs, library);
+}
+
+export function applyBackgroundEquipmentAndTools(
+  base: {
+    inventory?: InventoryItem[];
+    currency?: Character['currency'];
+    proficiencies?: Character['proficiencies'];
+  },
+  bg: BackgroundEntry | undefined,
+  equipmentChoice: 'A' | 'B',
+  chosenTool?: string,
+): {
+  inventory: InventoryItem[];
+  currency: NonNullable<Character['currency']>;
+  proficiencies: NonNullable<Character['proficiencies']>;
+  backgroundEquipmentChoice: 'A' | 'B';
+  backgroundToolChoice?: string;
+} {
+  const keptInventory = (base.inventory ?? []).filter((it) => !it.fromBackground);
+  const prevCurrency = base.currency ?? {};
+  const prevProfs = base.proficiencies ?? {};
+  const existingTools = [...(prevProfs.tools ?? [])];
+
+  if (!bg) {
+    return {
+      inventory: keptInventory,
+      currency: { ...prevCurrency, gp: prevCurrency.gp ?? 0 },
+      proficiencies: { ...prevProfs, tools: existingTools },
+      backgroundEquipmentChoice: equipmentChoice,
+      backgroundToolChoice: chosenTool,
+    };
+  }
+
+  const defaultToolForCategory = bg.toolChoiceCategory
+    ? getToolChoicesForCategory(bg.toolChoiceCategory)[0]
+    : undefined;
+  const resolvedTool = bg.toolChoiceCategory
+    ? chosenTool?.trim() || defaultToolForCategory
+    : bg.toolProficiency?.trim();
+
+  if (
+    resolvedTool &&
+    !existingTools.some((t) => t.trim().toLowerCase() === resolvedTool.toLowerCase())
+  ) {
+    existingTools.push(resolvedTool);
+  }
+
+  const nextInventory: InventoryItem[] = [...keptInventory];
+  let gp = prevCurrency.gp ?? 0;
+
+  if (equipmentChoice === 'A' && bg.equipmentOptionA) {
+    gp = bg.equipmentOptionA.gp;
+    for (const tmpl of bg.equipmentOptionA.items) {
+      let itemName = tmpl.name;
+      if (tmpl.useChosenTool) {
+        const fallback = tmpl.toolChoiceCategory
+          ? getToolChoicesForCategory(tmpl.toolChoiceCategory)[0]
+          : defaultToolForCategory;
+        itemName = chosenTool?.trim() || fallback || tmpl.name;
+      }
+      nextInventory.push({
+        id: `bg-eq-${uid()}`,
+        name: itemName,
+        qty: tmpl.qty,
+        weight: tmpl.weight,
+        notes: tmpl.notes,
+        description: tmpl.description,
+        weapon: tmpl.weapon ? clone(tmpl.weapon) : undefined,
+        usesFormula: tmpl.usesFormula,
+        reset: tmpl.reset,
+        equipped: Boolean(tmpl.weapon),
+        fromBackground: true,
+      });
+    }
+  } else {
+    gp = bg.equipmentOptionB?.gp ?? 50;
+  }
+
+  return {
+    inventory: nextInventory,
+    currency: {
+      ...prevCurrency,
+      gp,
+    },
+    proficiencies: {
+      ...prevProfs,
+      tools: existingTools,
+    },
+    backgroundEquipmentChoice: equipmentChoice,
+    backgroundToolChoice: chosenTool?.trim() || defaultToolForCategory || undefined,
+  };
+}
+
 export const newCharacter = (name = 'New Adventurer'): Character => {
-  const cls = CLASSES.find((c) => c.id === 'fighter')!;
+  const cls = SEED_CLASSES.find((c) => c.id === 'fighter') ?? SEED_CLASSES[0];
   const abilities = { str: 15, dex: 14, con: 13, int: 10, wis: 12, cha: 8 };
   const max = hpMax(cls, 1, abilities);
   return {
@@ -173,6 +669,7 @@ export const newCharacter = (name = 'New Adventurer'): Character => {
     features: [],
     spells: [],
     inventory: [],
+    actions: [],
     notes: '',
     createdAt: Date.now(),
     updatedAt: Date.now(),
@@ -182,7 +679,42 @@ export const newCharacter = (name = 'New Adventurer'): Character => {
 interface AppState {
   characters: Record<string, Character>;
   library: Library;
-  // mutations
+  // Global Character Sheet Edit Mode (top-right "Edit" tick)
+  sheetEditMode: boolean;
+  editSaveToLibrary: boolean;
+  setSheetEditMode: (enabled: boolean) => void;
+  setEditSaveToLibrary: (saveToLibrary: boolean) => void;
+  saveFeatureEdit: (
+    characterId: string,
+    featureId: string,
+    patch: Partial<CharacterFeature>,
+    saveToLibrary: boolean,
+  ) => void;
+  saveSpellEdit: (
+    characterId: string,
+    spellId: string,
+    patch: Partial<SpellEntry>,
+    saveToLibrary: boolean,
+  ) => void;
+  saveItemEdit: (
+    characterId: string,
+    itemId: string,
+    patch: Partial<InventoryItem>,
+    saveToLibrary: boolean,
+  ) => void;
+  saveBasicActionEdit: (
+    characterId: string,
+    basicActionId: string,
+    patch: { name?: string; meta?: string; description?: string },
+    saveToLibrary: boolean,
+  ) => void;
+  saveGrantedActionEdit: (
+    characterId: string,
+    grantRef: { kind: 'feature' | 'item'; sourceId: string; grantId: string },
+    patch: { name?: string; description?: string; range?: string; damageDice?: string },
+    saveToLibrary: boolean,
+  ) => void;
+  // character mutations
   addCharacter: (c?: Character) => string;
   deleteCharacter: (id: string) => void;
   updateCharacter: (id: string, patch: Partial<Character>) => void;
@@ -194,37 +726,53 @@ interface AppState {
   setSpellSlotUsed: (id: string, slotLevel: number, used: number) => void;
   setPactSlotUsed: (id: string, used: number) => void;
   setFeatureUsed: (id: string, featureId: string, used: number) => void;
+  setClassResourceUsed: (id: string, resourceId: string, used: number) => void;
+  setSpecialResourceUsed: (
+    id: string,
+    target: { kind: 'class-resource' | 'feature'; id: string },
+    used: number,
+  ) => void;
   setItemUsed: (id: string, itemId: string, used: number) => void;
   setGrantUsed: (id: string, source: { kind: 'feature' | 'item'; sourceId: string; grantId: string }, used: number) => void;
-  // features / spells / inventory
-  addFeature: (id: string, f: Omit<CharacterFeature, 'id'>) => void;
+  setSpellFreeUsed: (id: string, spellId: string, used: number) => void;
+  // features / spells / inventory / actions
+  addFeature: (id: string, f: Omit<CharacterFeature, 'id'>) => string;
   removeFeature: (id: string, fid: string) => void;
   updateFeature: (id: string, fid: string, patch: Partial<CharacterFeature>) => void;
-  addSpell: (id: string, s: Omit<SpellEntry, 'id'>) => void;
+  setFeatureOptions: (id: string, fid: string, chosenOptionIds: string[]) => void;
+  setFeatureOptionSpellLink: (id: string, fid: string, optionId: string, spellName: string | undefined) => void;
+  addSpell: (id: string, s: Omit<SpellEntry, 'id'>) => string;
   removeSpell: (id: string, sid: string) => void;
   updateSpell: (id: string, sid: string, patch: Partial<SpellEntry>) => void;
-  addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; masteryId?: string; bonus?: number; notes?: string }) => void;
+  addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo; notes?: string; description?: string; weight?: number; attunable?: boolean; grants?: CharacterFeature['grants'] }) => string;
   removeWeapon: (id: string, wid: string) => void;
-  updateWeapon: (id: string, wid: string, patch: { name?: string; notes?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; masteryId?: string; bonus?: number }) => void;
-  addInventory: (id: string, i: Omit<InventoryItem, 'id'>) => void;
+  updateWeapon: (id: string, wid: string, patch: { name?: string; notes?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo }) => void;
+  fireWeaponAmmo: (id: string, itemId: string, shots?: number) => void;
+  reloadWeaponAmmo: (id: string, itemId: string) => void;
+  recoverWeaponAmmo: (id: string, itemId: string) => number;
+  adjustWeaponAmmoReserve: (id: string, itemId: string, delta: number) => void;
+  createAndLinkAmmoItem: (id: string, weaponItemId: string, name: string, qty: number) => string;
+  addInventory: (id: string, i: Omit<InventoryItem, 'id'>) => string;
   removeInventory: (id: string, iid: string) => void;
   updateInventory: (id: string, iid: string, patch: Partial<InventoryItem>) => void;
-  addAction: (id: string, a: Omit<CharacterAction, 'id'>) => void;
+  addAction: (id: string, a: Omit<CharacterAction, 'id'>) => string;
   removeAction: (id: string, aid: string) => void;
   updateAction: (id: string, aid: string, patch: Partial<CharacterAction>) => void;
   // rests
   shortRest: (id: string, hitDiceSpent: { rolled: number; count: number }) => void;
   longRest: (id: string) => void;
-  // library CRUD (generic)
-  addLibraryEntry: <K extends LibraryCategory>(category: K, entry: Omit<Library[K][number], 'id'> & { id?: string }) => string;
-  updateLibraryEntry: <K extends LibraryCategory>(category: K, id: string, patch: Partial<Library[K][number]>) => void;
+  // library CRUD
+  addLibraryEntry: <K extends LibraryCategory>(category: K, entry: Omit<NonNullable<Library[K]>[number], 'id'> & { id?: string }) => string;
+  updateLibraryEntry: <K extends LibraryCategory>(category: K, id: string, patch: Partial<NonNullable<Library[K]>[number]>) => void;
   removeLibraryEntry: (category: LibraryCategory, id: string) => void;
   copyFromLibrary: (
     characterId: string,
-    category: 'spells' | 'features' | 'weapons' | 'items' | 'actions',
+    category: 'spells' | 'features' | 'weapons' | 'items',
     libraryEntryId: string,
+    overridePatch?: Record<string, any>,
   ) => void;
   resetGlossary: () => void;
+  resetLibraryCategory: (category: LibraryCategory) => void;
   // class library
   addClass: (entry?: Partial<ClassEntry>) => string;
   updateClass: (id: string, patch: Partial<ClassEntry>) => void;
@@ -236,9 +784,12 @@ interface AppState {
   addClassFeature: (classId: string, subId: string | null, feature?: Partial<CharacterFeature>) => string;
   updateClassFeature: (classId: string, subId: string | null, fid: string, patch: Partial<CharacterFeature>) => void;
   removeClassFeature: (classId: string, subId: string | null, fid: string) => void;
-  // io
+  // io & cross-device sync
   importCharacters: (data: Character[]) => void;
-  importAll: (state: { characters?: Record<string, Character>; library?: Library }) => void;
+  importBundle: (
+    raw: any,
+    mode: 'merge' | 'replace',
+  ) => { charactersImported: number; libraryEntriesAdded: number };
 }
 
 const touch = (c: Character): Character => ({ ...c, updatedAt: Date.now() });
@@ -248,11 +799,294 @@ export const useAppStore = create<AppState>()(
     (set, get) => ({
       characters: {},
       library: emptyLibrary(),
+      sheetEditMode: false,
+      editSaveToLibrary: false,
+
+      setSheetEditMode: (enabled) => set({ sheetEditMode: enabled }),
+      setEditSaveToLibrary: (saveToLibrary) => set({ editSaveToLibrary: saveToLibrary }),
+
+      saveFeatureEdit: (characterId, featureId, patch, saveToLibrary) =>
+        set((s) => {
+          const cur = s.characters[characterId];
+          if (!cur) return s;
+          const targetFeat = cur.features.find((f) => f.id === featureId);
+          if (!targetFeat) return s;
+
+          const updatedFeat: CharacterFeature = {
+            ...targetFeat,
+            ...patch,
+            localOverride: !saveToLibrary ? true : false,
+          };
+
+          let nextLib = s.library;
+          if (saveToLibrary) {
+            const ref = targetFeat.sourceRef;
+            if (ref && ref.startsWith('class:')) {
+              const [, clsId, libFid] = ref.split(':');
+              nextLib = {
+                ...nextLib,
+                classes: nextLib.classes.map((cl) =>
+                  cl.id !== clsId
+                    ? cl
+                    : {
+                        ...cl,
+                        features: cl.features.map((f) =>
+                          f.id === libFid ? { ...f, ...patch } : f,
+                        ),
+                      },
+                ),
+              };
+            } else if (ref && ref.startsWith('subclass:')) {
+              const [, subId, libFid] = ref.split(':');
+              nextLib = {
+                ...nextLib,
+                classes: nextLib.classes.map((cl) => ({
+                  ...cl,
+                  subclasses: cl.subclasses.map((sb) =>
+                    sb.id !== subId
+                      ? sb
+                      : {
+                          ...sb,
+                          features: sb.features.map((f) =>
+                            f.id === libFid ? { ...f, ...patch } : f,
+                          ),
+                        },
+                  ),
+                })),
+              };
+            } else if (ref && ref.startsWith('species:')) {
+              const [, spId, libFid] = ref.split(':');
+              nextLib = {
+                ...nextLib,
+                species: nextLib.species.map((sp) =>
+                  sp.id !== spId
+                    ? sp
+                    : {
+                        ...sp,
+                        features: sp.features.map((f) =>
+                          f.id === libFid ? { ...f, ...patch } : f,
+                        ),
+                      },
+                ),
+              };
+            } else if (ref && ref.startsWith('background:')) {
+              const [, bgId, libFid] = ref.split(':');
+              nextLib = {
+                ...nextLib,
+                backgrounds: nextLib.backgrounds.map((bg) =>
+                  bg.id !== bgId
+                    ? bg
+                    : {
+                        ...bg,
+                        features: bg.features.map((f) =>
+                          f.id === libFid ? { ...f, ...patch } : f,
+                        ),
+                      },
+                ),
+              };
+            } else {
+              // Non-auto feat/feature: update or add in library.features
+              const fLower = updatedFeat.name.trim().toLowerCase();
+              const list = [...(nextLib.features ?? [])];
+              const idx = list.findIndex(
+                (ef) =>
+                  ef.id === updatedFeat.id ||
+                  (ef.name ?? '').trim().toLowerCase() === fLower,
+              );
+              const { auto: _a, sourceRef: _sr, localOverride: _lo, used: _u, ...cleanLibFeat } =
+                updatedFeat;
+              if (idx >= 0) {
+                list[idx] = { ...list[idx], ...cleanLibFeat, id: list[idx].id };
+              } else {
+                list.push({ ...cleanLibFeat, id: updatedFeat.id });
+              }
+              nextLib = { ...nextLib, features: list };
+            }
+          }
+
+          const nextChar = syncCharacterSpells(
+            {
+              ...cur,
+              features: cur.features.map((f) => (f.id === featureId ? updatedFeat : f)),
+            },
+            nextLib,
+          );
+          return {
+            library: nextLib,
+            characters: {
+              ...s.characters,
+              [characterId]: touch(nextChar),
+            },
+          };
+        }),
+
+      saveSpellEdit: (characterId, spellId, patch, saveToLibrary) =>
+        set((s) => {
+          const cur = s.characters[characterId];
+          if (!cur) return s;
+          let targetSpell = cur.spells.find((sp) => sp.id === spellId);
+          let nextSpells = cur.spells.map((sp) =>
+            sp.id === spellId ? { ...sp, ...patch } : sp,
+          );
+
+          // If spellId was an un-materialized `granted:...` spell, materialize or find by name
+          if (!targetSpell && patch) {
+            const byName = cur.spells.find(
+              (sp) =>
+                patch.name &&
+                sp.name.trim().toLowerCase() === patch.name.trim().toLowerCase(),
+            );
+            if (byName) {
+              targetSpell = byName;
+              nextSpells = cur.spells.map((sp) =>
+                sp.id === byName.id ? { ...sp, ...patch } : sp,
+              );
+            }
+          }
+
+          const updatedSpell = targetSpell ? { ...targetSpell, ...patch } : undefined;
+          let nextLib = s.library;
+          if (saveToLibrary && updatedSpell) {
+            const list = [...(nextLib.spells ?? [])];
+            const libId = updatedSpell.linkedSource?.librarySpellId ?? updatedSpell.id;
+            const sLower = updatedSpell.name.trim().toLowerCase();
+            const idx = list.findIndex(
+              (es) =>
+                es.id === libId || (es.name ?? '').trim().toLowerCase() === sLower,
+            );
+            const {
+              prepared: _p,
+              linkedSource: _ls,
+              source: _src,
+              sourceLabel: _sl,
+              freeUses: _fu,
+              ...cleanSpell
+            } = updatedSpell;
+            if (idx >= 0) {
+              list[idx] = { ...list[idx], ...cleanSpell, id: list[idx].id };
+            } else {
+              list.push({ ...cleanSpell, id: uid() });
+            }
+            nextLib = { ...nextLib, spells: list };
+          }
+
+          return {
+            library: nextLib,
+            characters: {
+              ...s.characters,
+              [characterId]: touch({ ...cur, spells: nextSpells }),
+            },
+          };
+        }),
+
+      saveItemEdit: (characterId, itemId, patch, saveToLibrary) =>
+        set((s) => {
+          const cur = s.characters[characterId];
+          if (!cur) return s;
+          const targetItem = cur.inventory.find((i) => i.id === itemId);
+          if (!targetItem) return s;
+          const updatedItem: InventoryItem = { ...targetItem, ...patch };
+
+          let nextLib = s.library;
+          if (saveToLibrary) {
+            const list = [...(nextLib.items ?? [])];
+            const iLower = updatedItem.name.trim().toLowerCase();
+            const idx = list.findIndex(
+              (ei) =>
+                ei.id === updatedItem.id ||
+                (ei.name ?? '').trim().toLowerCase() === iLower,
+            );
+            const { fromBackground: _fb, used: _u, ...cleanItem } = updatedItem;
+            if (idx >= 0) {
+              list[idx] = { ...list[idx], ...cleanItem, id: list[idx].id, qty: 1 };
+            } else {
+              list.push({ ...cleanItem, id: uid(), qty: 1 });
+            }
+            nextLib = { ...nextLib, items: list };
+          }
+
+          const nextChar = syncCharacterSpells(
+            {
+              ...cur,
+              inventory: cur.inventory.map((i) => (i.id === itemId ? updatedItem : i)),
+            },
+            nextLib,
+          );
+          return {
+            library: nextLib,
+            characters: {
+              ...s.characters,
+              [characterId]: touch(nextChar),
+            },
+          };
+        }),
+
+      saveBasicActionEdit: (characterId, basicActionId, patch, saveToLibrary) =>
+        set((s) => {
+          const cur = s.characters[characterId];
+          if (!cur) return s;
+          let nextLib = s.library;
+          const nextOverrides = { ...(cur.basicActionOverrides ?? {}) };
+
+          if (saveToLibrary) {
+            delete nextOverrides[basicActionId];
+            nextLib = {
+              ...nextLib,
+              basicActions: (nextLib.basicActions ?? []).map((ba) =>
+                ba.id === basicActionId ? { ...ba, ...patch } : ba,
+              ),
+            };
+          } else {
+            nextOverrides[basicActionId] = {
+              ...(nextOverrides[basicActionId] ?? {}),
+              ...patch,
+            };
+          }
+
+          return {
+            library: nextLib,
+            characters: {
+              ...s.characters,
+              [characterId]: touch({
+                ...cur,
+                basicActionOverrides:
+                  Object.keys(nextOverrides).length > 0 ? nextOverrides : undefined,
+              }),
+            },
+          };
+        }),
+
+      saveGrantedActionEdit: (characterId, grantRef, patch, saveToLibrary) => {
+        const s = get();
+        const cur = s.characters[characterId];
+        if (!cur) return;
+        if (grantRef.kind === 'feature') {
+          const feat = cur.features.find((f) => f.id === grantRef.sourceId);
+          if (!feat) return;
+          const nextGrants = (feat.grants ?? []).map((g) =>
+            g.id === grantRef.grantId && g.kind === 'inline-action'
+              ? { ...g, action: { ...g.action, ...patch } }
+              : g,
+          );
+          s.saveFeatureEdit(characterId, feat.id, { grants: nextGrants }, saveToLibrary);
+        } else {
+          const item = cur.inventory.find((i) => i.id === grantRef.sourceId);
+          if (!item) return;
+          const nextGrants = (item.grants ?? []).map((g) =>
+            g.id === grantRef.grantId && g.kind === 'inline-action'
+              ? { ...g, action: { ...g.action, ...patch } }
+              : g,
+          );
+          s.saveItemEdit(characterId, item.id, { grants: nextGrants }, saveToLibrary);
+        }
+      },
 
       addCharacter: (c) => {
-        const ch = c ?? newCharacter();
-        set((s) => ({ characters: { ...s.characters, [ch.id]: ch } }));
-        return ch.id;
+        const s = get();
+        const raw = c ?? newCharacter();
+        const synced = syncCharacterFeatures(raw, s.library);
+        set((state) => ({ characters: { ...state.characters, [synced.id]: synced } }));
+        return synced.id;
       },
 
       deleteCharacter: (id) =>
@@ -266,7 +1100,37 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
-          return { characters: { ...s.characters, [id]: touch({ ...cur, ...patch }) } };
+          const classChanged = patch.classId !== undefined && patch.classId !== cur.classId;
+          const effectivePatch: Partial<Character> =
+            classChanged && patch.subclassId === undefined
+              ? { ...patch, subclassId: undefined }
+              : patch;
+          let updated = touch({ ...cur, ...effectivePatch });
+          if (
+            patch.level !== undefined ||
+            patch.classId !== undefined ||
+            patch.subclassId !== undefined ||
+            patch.species !== undefined ||
+            patch.background !== undefined
+          ) {
+            updated = syncCharacterFeatures(updated, s.library);
+          }
+          if (patch.level !== undefined || classChanged) {
+            const maxHd = Math.max(1, updated.level);
+            if (updated.hitDiceUsed > maxHd) {
+              updated = { ...updated, hitDiceUsed: maxHd };
+            }
+            if (patch.level !== undefined && patch.level < cur.level) {
+              const cls =
+                s.library.classes.find((c) => c.id === updated.classId) ??
+                SEED_CLASSES.find((c) => c.id === updated.classId);
+              const newMaxHp = deriveCharacter(updated, cls, s.library).hpMax;
+              if (updated.hpCurrent > newMaxHp) {
+                updated = { ...updated, hpCurrent: newMaxHp };
+              }
+            }
+          }
+          return { characters: { ...s.characters, [id]: updated } };
         }),
 
       setAbility: (id, key, value) =>
@@ -346,12 +1210,31 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const nextUsed = Math.max(0, used);
           return {
             characters: {
               ...s.characters,
               [id]: touch({
                 ...cur,
-                features: cur.features.map((f) => (f.id === featureId ? { ...f, used: Math.max(0, used) } : f)),
+                features: cur.features.map((f) => {
+                  if (f.id !== featureId) return f;
+                  const grantsWithUses = (f.grants ?? []).filter((g) => g.uses?.formula);
+                  const shouldSyncGrant =
+                    grantsWithUses.length === 1 &&
+                    f.usesFormula &&
+                    grantsWithUses[0].uses?.formula === f.usesFormula;
+                  return {
+                    ...f,
+                    used: nextUsed,
+                    grants: shouldSyncGrant
+                      ? f.grants?.map((g) =>
+                          g.id === grantsWithUses[0].id
+                            ? ({ ...g, uses: { ...(g.uses ?? {}), used: nextUsed } } as typeof g)
+                            : g,
+                        )
+                      : f.grants,
+                  };
+                }),
               }),
             },
           };
@@ -361,12 +1244,31 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const nextUsed = Math.max(0, used);
           return {
             characters: {
               ...s.characters,
               [id]: touch({
                 ...cur,
-                inventory: cur.inventory.map((i) => (i.id === itemId ? { ...i, used: Math.max(0, used) } : i)),
+                inventory: cur.inventory.map((i) => {
+                  if (i.id !== itemId) return i;
+                  const grantsWithUses = (i.grants ?? []).filter((g) => g.uses?.formula);
+                  const shouldSyncGrant =
+                    grantsWithUses.length === 1 &&
+                    i.usesFormula &&
+                    grantsWithUses[0].uses?.formula === i.usesFormula;
+                  return {
+                    ...i,
+                    used: nextUsed,
+                    grants: shouldSyncGrant
+                      ? i.grants?.map((g) =>
+                          g.id === grantsWithUses[0].id
+                            ? ({ ...g, uses: { ...(g.uses ?? {}), used: nextUsed } } as typeof g)
+                            : g,
+                        )
+                      : i.grants,
+                  };
+                }),
               }),
             },
           };
@@ -376,11 +1278,12 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const nextUsed = Math.max(0, used);
           const patchGrants = (grants: NonNullable<CharacterFeature['grants']>) =>
             grants.map((g) =>
               g.id !== grantId
                 ? g
-                : ({ ...g, uses: { ...(g.uses ?? {}), used: Math.max(0, used) } } as typeof g),
+                : ({ ...g, uses: { ...(g.uses ?? {}), used: nextUsed } } as typeof g),
             );
           if (kind === 'feature') {
             return {
@@ -388,9 +1291,21 @@ export const useAppStore = create<AppState>()(
                 ...s.characters,
                 [id]: touch({
                   ...cur,
-                  features: cur.features.map((f) =>
-                    f.id !== sourceId || !f.grants ? f : { ...f, grants: patchGrants(f.grants) },
-                  ),
+                  features: cur.features.map((f) => {
+                    if (f.id !== sourceId || !f.grants) return f;
+                    const nextGrants = patchGrants(f.grants);
+                    const grantsWithUses = nextGrants.filter((g) => g.uses?.formula);
+                    const shouldSyncFeature =
+                      grantsWithUses.length === 1 &&
+                      grantsWithUses[0].id === grantId &&
+                      f.usesFormula &&
+                      grantsWithUses[0].uses?.formula === f.usesFormula;
+                    return {
+                      ...f,
+                      ...(shouldSyncFeature ? { used: nextUsed } : {}),
+                      grants: nextGrants,
+                    };
+                  }),
                 }),
               },
             };
@@ -400,25 +1315,93 @@ export const useAppStore = create<AppState>()(
               ...s.characters,
               [id]: touch({
                 ...cur,
-                inventory: cur.inventory.map((i) =>
-                  i.id !== sourceId || !i.grants ? i : { ...i, grants: patchGrants(i.grants) },
+                inventory: cur.inventory.map((i) => {
+                  if (i.id !== sourceId || !i.grants) return i;
+                  const nextGrants = patchGrants(i.grants);
+                  const grantsWithUses = nextGrants.filter((g) => g.uses?.formula);
+                  const shouldSyncItem =
+                    grantsWithUses.length === 1 &&
+                    grantsWithUses[0].id === grantId &&
+                    i.usesFormula &&
+                    grantsWithUses[0].uses?.formula === i.usesFormula;
+                  return {
+                    ...i,
+                    ...(shouldSyncItem ? { used: nextUsed } : {}),
+                    grants: nextGrants,
+                  };
+                }),
+              }),
+            },
+          };
+        }),
+
+      setSpellFreeUsed: (id, spellId, used) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const nextUsed = Math.max(0, used);
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch({
+                ...cur,
+                spells: cur.spells.map((sp) =>
+                  sp.id === spellId && sp.freeUses
+                    ? { ...sp, freeUses: { ...sp.freeUses, used: nextUsed } }
+                    : sp,
                 ),
               }),
             },
           };
         }),
 
-      addFeature: (id, f) =>
+      setClassResourceUsed: (id, resourceId, used) =>
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const nextUsed = Math.max(0, used);
           return {
             characters: {
               ...s.characters,
-              [id]: touch({ ...cur, features: [...cur.features, { ...f, id: uid() }] }),
+              [id]: touch({
+                ...cur,
+                classResourcesUsed: {
+                  ...(cur.classResourcesUsed ?? {}),
+                  [resourceId]: nextUsed,
+                },
+              }),
             },
           };
         }),
+
+      setSpecialResourceUsed: (id, target, used) => {
+        if (target.kind === 'class-resource') {
+          get().setClassResourceUsed(id, target.id, used);
+        } else {
+          get().setFeatureUsed(id, target.id, used);
+        }
+      },
+
+      addFeature: (id, f) => {
+        const fid = uid();
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const newFeat: CharacterFeature = { ...f, id: fid };
+          const withProfs = applyFeatureProficiencyGrants(
+            { ...cur, features: [...cur.features, newFeat] },
+            [newFeat],
+          );
+          const updated = syncCharacterSpells(withProfs, s.library);
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch(updated),
+            },
+          };
+        });
+        return fid;
+      },
 
       removeFeature: (id, fid) =>
         set((s) => {
@@ -436,37 +1419,170 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const updated = syncCharacterSpells(
+            {
+              ...cur,
+              features: cur.features.map((f) => (f.id === fid ? { ...f, ...patch } : f)),
+            },
+            s.library,
+          );
           return {
             characters: {
               ...s.characters,
-              [id]: touch({
-                ...cur,
-                features: cur.features.map((f) => (f.id === fid ? { ...f, ...patch } : f)),
-              }),
+              [id]: touch(updated),
             },
           };
         }),
 
-      addSpell: (id, sp) =>
+      setFeatureOptions: (id, fid, chosenOptionIds) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const target = cur.features.find((f) => f.id === fid);
+          if (!target) return s;
+
+          // Skill proficiencies/expertises on chosen options are derived dynamically in `resolveGrants` & `deriveCharacter`
+          // with the strict non-stacking rule. Tool proficiencies are added to `proficiencies.tools`.
+          const nextTools = [...(cur.proficiencies?.tools ?? [])];
+          let toolsChanged = false;
+          for (const optId of chosenOptionIds) {
+            const opt = target.options?.find((o) => o.id === optId);
+            if (!opt) continue;
+            for (const tool of opt.toolProficiencies ?? []) {
+              const trimmed = tool.trim();
+              if (
+                trimmed &&
+                !nextTools.some((t) => t.trim().toLowerCase() === trimmed.toLowerCase())
+              ) {
+                nextTools.push(trimmed);
+                toolsChanged = true;
+              }
+            }
+          }
+
+          // For non-auto features with options, also merge selected option grants into f.grants
+          const allOptionGrantIds = new Set(
+            (target.options ?? []).flatMap((o) => (o.grants ?? []).map((g) => g.id)),
+          );
+          const baseGrants = (target.grants ?? []).filter((g) => !allOptionGrantIds.has(g.id));
+          const prevGrantById = new Map((target.grants ?? []).map((g) => [g.id, g]));
+          const selectedOptGrants = (target.options ?? [])
+            .filter((o) => chosenOptionIds.includes(o.id))
+            .flatMap((o) => o.grants ?? [])
+            .map((g) => prevGrantById.get(g.id) ?? g);
+          const nextGrants = [...baseGrants, ...selectedOptGrants];
+
+          const nextChar: Character = {
+            ...cur,
+            proficiencies: toolsChanged
+              ? { ...(cur.proficiencies ?? {}), tools: nextTools }
+              : cur.proficiencies,
+            features: cur.features.map((f) =>
+              f.id === fid
+                ? {
+                    ...f,
+                    chosenOptionIds,
+                    grants: nextGrants.length > 0 ? nextGrants : undefined,
+                  }
+                : f,
+            ),
+          };
+
+          const synced = syncCharacterFeatures(nextChar, s.library);
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch(synced),
+            },
+          };
+        }),
+
+      setFeatureOptionSpellLink: (id, fid, optionId, spellName) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const nextFeatures = cur.features.map((f) => {
+            if (f.id !== fid) return f;
+            const nextLinks = { ...(f.optionSpellLinks ?? {}) };
+            if (spellName && spellName.trim()) {
+              nextLinks[optionId] = spellName.trim();
+            } else {
+              delete nextLinks[optionId];
+            }
+            return {
+              ...f,
+              optionSpellLinks: Object.keys(nextLinks).length > 0 ? nextLinks : undefined,
+            };
+          });
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch({ ...cur, features: nextFeatures }),
+            },
+          };
+        }),
+
+      addSpell: (id, sp) => {
+        const sid = uid();
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
           return {
             characters: {
               ...s.characters,
-              [id]: touch({ ...cur, spells: [...cur.spells, { ...sp, id: uid() }] }),
+              [id]: touch({ ...cur, spells: [...cur.spells, { ...sp, id: sid }] }),
             },
           };
-        }),
+        });
+        return sid;
+      },
 
       removeSpell: (id, sid) =>
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const target = cur.spells.find((sp) => sp.id === sid);
+          const link = target?.linkedSource;
+          let features = cur.features;
+          let inventory = cur.inventory;
+          if (link?.grantId) {
+            if (link.kind === 'feature') {
+              features = cur.features.map((f) =>
+                f.id !== link.id || !f.grants
+                  ? f
+                  : {
+                      ...f,
+                      grants: f.grants.map((g) =>
+                        g.id === link.grantId && g.kind === 'spell-choice' && (!link.librarySpellId || g.chosenSpellId === link.librarySpellId)
+                          ? { ...g, chosenSpellId: undefined }
+                          : g,
+                      ),
+                    },
+              );
+            } else if (link.kind === 'item') {
+              inventory = cur.inventory.map((i) =>
+                i.id !== link.id || !i.grants
+                  ? i
+                  : {
+                      ...i,
+                      grants: i.grants.map((g) =>
+                        g.id === link.grantId && g.kind === 'spell-choice' && (!link.librarySpellId || g.chosenSpellId === link.librarySpellId)
+                          ? { ...g, chosenSpellId: undefined }
+                          : g,
+                      ),
+                    },
+              );
+            }
+          }
           return {
             characters: {
               ...s.characters,
-              [id]: touch({ ...cur, spells: cur.spells.filter((sp) => sp.id !== sid) }),
+              [id]: touch({
+                ...cur,
+                features,
+                inventory,
+                spells: cur.spells.filter((sp) => sp.id !== sid),
+              }),
             },
           };
         }),
@@ -486,36 +1602,47 @@ export const useAppStore = create<AppState>()(
           };
         }),
 
-      // Weapons are now inventory items with a `weapon` block. These wrappers
-      // keep older callsites working: addWeapon(c, { ability, damageDice, ... })
-      // pushes a new equipped inventory item with the weapon stats attached.
-      addWeapon: (id, w: any) =>
+      addWeapon: (id, w) => {
+        const wid = uid();
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
-          const { name, notes, ...stats } = w;
+          const { name, notes, description, weight, attunable, grants, ...stats } = w;
           const item: InventoryItem = {
-            id: uid(),
+            id: wid,
             name: name ?? 'New Weapon',
             qty: 1,
             equipped: true,
             notes,
+            description,
+            weight,
+            attunable,
+            grants,
             weapon: {
               ability: stats.ability ?? 'str',
               damageDice: stats.damageDice ?? '1d6',
               damageType: stats.damageType ?? 'slashing',
               proficient: stats.proficient ?? true,
+              addAbilityToDamage: stats.addAbilityToDamage,
               masteryId: stats.masteryId,
               bonus: stats.bonus,
+              resourceCost: stats.resourceCost,
+              ammo: stats.ammo,
             },
           };
+          const updated = syncCharacterSpells(
+            { ...cur, inventory: appendWeaponWithLinkedAmmo(cur.inventory, item) },
+            s.library,
+          );
           return {
             characters: {
               ...s.characters,
-              [id]: touch({ ...cur, inventory: [...cur.inventory, item] }),
+              [id]: touch(updated),
             },
           };
-        }),
+        });
+        return wid;
+      },
 
       removeWeapon: (id, wid) =>
         set((s) => {
@@ -529,11 +1656,10 @@ export const useAppStore = create<AppState>()(
           };
         }),
 
-      updateWeapon: (id, wid, patch: any) =>
+      updateWeapon: (id, wid, patch) =>
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
-          // Split patch: top-level item fields vs weapon-stats fields
           const { name, notes, ...rest } = patch;
           const itemPatch: Partial<InventoryItem> = {};
           if (name !== undefined) itemPatch.name = name;
@@ -556,17 +1682,234 @@ export const useAppStore = create<AppState>()(
           };
         }),
 
-      addInventory: (id, i) =>
+      fireWeaponAmmo: (id, itemId, shots = 1) =>
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const target = cur.inventory.find((i) => i.id === itemId);
+          const ammo = target?.weapon?.ammo;
+          if (!target || !target.weapon || !ammo) return s;
+          const n = Math.max(1, Math.floor(shots));
+          const linkedItem = ammo.ammoItemId
+            ? cur.inventory.find((i) => i.id === ammo.ammoItemId)
+            : undefined;
+
+          if (ammo.mode === 'quiver') {
+            const avail = linkedItem ? linkedItem.qty : Math.max(0, ammo.reserve ?? 0);
+            const spent = Math.min(avail, n);
+            if (spent <= 0) return s;
+            const nextSpent =
+              ammo.recoverable !== false ? (ammo.spentSinceRecover ?? 0) + spent : 0;
+            const nextInv = cur.inventory.map((it) => {
+              if (linkedItem && it.id === linkedItem.id) {
+                return { ...it, qty: Math.max(0, it.qty - spent) };
+              }
+              if (it.id === itemId && it.weapon?.ammo) {
+                return {
+                  ...it,
+                  weapon: {
+                    ...it.weapon,
+                    ammo: {
+                      ...it.weapon.ammo,
+                      reserve: linkedItem ? it.weapon.ammo.reserve : Math.max(0, avail - spent),
+                      spentSinceRecover: nextSpent,
+                    },
+                  },
+                };
+              }
+              return it;
+            });
+            return { characters: { ...s.characters, [id]: touch({ ...cur, inventory: nextInv }) } };
+          }
+
+          // 'loading' or 'magazine' mode — consumes loaded rounds
+          const loaded = Math.max(0, ammo.loaded ?? 0);
+          const spent = Math.min(loaded, n);
+          if (spent <= 0) return s;
+          const nextSpent = ammo.recoverable ? (ammo.spentSinceRecover ?? 0) + spent : 0;
+          const nextInv = cur.inventory.map((it) =>
+            it.id === itemId && it.weapon?.ammo
+              ? {
+                  ...it,
+                  weapon: {
+                    ...it.weapon,
+                    ammo: {
+                      ...it.weapon.ammo,
+                      loaded: Math.max(0, loaded - spent),
+                      spentSinceRecover: nextSpent,
+                    },
+                  },
+                }
+              : it,
+          );
+          return { characters: { ...s.characters, [id]: touch({ ...cur, inventory: nextInv }) } };
+        }),
+
+      reloadWeaponAmmo: (id, itemId) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const target = cur.inventory.find((i) => i.id === itemId);
+          const ammo = target?.weapon?.ammo;
+          if (!target || !target.weapon || !ammo || ammo.mode === 'quiver') return s;
+          const cap = ammo.mode === 'loading' ? 1 : Math.max(1, ammo.capacity ?? 6);
+          const loaded = Math.max(0, Math.min(cap, ammo.loaded ?? 0));
+          const needed = cap - loaded;
+          if (needed <= 0) return s;
+          const linkedItem = ammo.ammoItemId
+            ? cur.inventory.find((i) => i.id === ammo.ammoItemId)
+            : undefined;
+          const avail = linkedItem ? linkedItem.qty : Math.max(0, ammo.reserve ?? 0);
+          const toLoad = Math.min(needed, avail);
+          if (toLoad <= 0) return s;
+          const nextInv = cur.inventory.map((it) => {
+            if (linkedItem && it.id === linkedItem.id) {
+              return { ...it, qty: Math.max(0, it.qty - toLoad) };
+            }
+            if (it.id === itemId && it.weapon?.ammo) {
+              return {
+                ...it,
+                weapon: {
+                  ...it.weapon,
+                  ammo: {
+                    ...it.weapon.ammo,
+                    loaded: loaded + toLoad,
+                    reserve: linkedItem ? it.weapon.ammo.reserve : Math.max(0, avail - toLoad),
+                  },
+                },
+              };
+            }
+            return it;
+          });
+          return { characters: { ...s.characters, [id]: touch({ ...cur, inventory: nextInv }) } };
+        }),
+
+      recoverWeaponAmmo: (id, itemId) => {
+        let recovered = 0;
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const target = cur.inventory.find((i) => i.id === itemId);
+          const ammo = target?.weapon?.ammo;
+          if (!target || !target.weapon || !ammo) return s;
+          const spent = ammo.spentSinceRecover ?? 0;
+          recovered = Math.floor(spent / 2);
+          if (spent <= 0) return s;
+          const linkedItem = ammo.ammoItemId
+            ? cur.inventory.find((i) => i.id === ammo.ammoItemId)
+            : undefined;
+          const nextInv = cur.inventory.map((it) => {
+            if (linkedItem && it.id === linkedItem.id) {
+              return { ...it, qty: it.qty + recovered };
+            }
+            if (it.id === itemId && it.weapon?.ammo) {
+              return {
+                ...it,
+                weapon: {
+                  ...it.weapon,
+                  ammo: {
+                    ...it.weapon.ammo,
+                    reserve: linkedItem
+                      ? it.weapon.ammo.reserve
+                      : Math.max(0, (it.weapon.ammo.reserve ?? 0) + recovered),
+                    spentSinceRecover: 0,
+                  },
+                },
+              };
+            }
+            return it;
+          });
+          return { characters: { ...s.characters, [id]: touch({ ...cur, inventory: nextInv }) } };
+        });
+        return recovered;
+      },
+
+      adjustWeaponAmmoReserve: (id, itemId, delta) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur || !delta) return s;
+          const target = cur.inventory.find((i) => i.id === itemId);
+          const ammo = target?.weapon?.ammo;
+          if (!target || !target.weapon || !ammo) return s;
+          const linkedItem = ammo.ammoItemId
+            ? cur.inventory.find((i) => i.id === ammo.ammoItemId)
+            : undefined;
+          const nextInv = cur.inventory.map((it) => {
+            if (linkedItem && it.id === linkedItem.id) {
+              return { ...it, qty: Math.max(0, it.qty + delta) };
+            }
+            if (!linkedItem && it.id === itemId && it.weapon?.ammo) {
+              return {
+                ...it,
+                weapon: {
+                  ...it.weapon,
+                  ammo: {
+                    ...it.weapon.ammo,
+                    reserve: Math.max(0, (it.weapon.ammo.reserve ?? 0) + delta),
+                  },
+                },
+              };
+            }
+            return it;
+          });
+          return { characters: { ...s.characters, [id]: touch({ ...cur, inventory: nextInv }) } };
+        }),
+
+      createAndLinkAmmoItem: (id, weaponItemId, name, qty) => {
+        const ammoId = uid();
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const target = cur.inventory.find((i) => i.id === weaponItemId);
+          if (!target?.weapon?.ammo) return s;
+          const newAmmoItem: InventoryItem = {
+            id: ammoId,
+            name: name.trim() || target.weapon.ammo.ammoType || 'Ammunition',
+            qty: Math.max(0, Math.floor(qty)),
+            weight: 0.05,
+            description: `Ammunition for ${target.name}.`,
+          };
+          const nextInv = [
+            ...cur.inventory.map((it) =>
+              it.id === weaponItemId && it.weapon?.ammo
+                ? {
+                    ...it,
+                    weapon: {
+                      ...it.weapon,
+                      ammo: {
+                        ...it.weapon.ammo,
+                        ammoType: newAmmoItem.name,
+                        ammoItemId: ammoId,
+                      },
+                    },
+                  }
+                : it,
+            ),
+            newAmmoItem,
+          ];
+          return { characters: { ...s.characters, [id]: touch({ ...cur, inventory: nextInv }) } };
+        });
+        return ammoId;
+      },
+
+      addInventory: (id, i) => {
+        const iid = uid();
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const updated = syncCharacterSpells(
+            { ...cur, inventory: [...cur.inventory, { ...i, id: iid }] },
+            s.library,
+          );
           return {
             characters: {
               ...s.characters,
-              [id]: touch({ ...cur, inventory: [...cur.inventory, { ...i, id: uid() }] }),
+              [id]: touch(updated),
             },
           };
-        }),
+        });
+        return iid;
+      },
 
       removeInventory: (id, iid) =>
         set((s) => {
@@ -584,28 +1927,35 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
+          const updated = syncCharacterSpells(
+            {
+              ...cur,
+              inventory: cur.inventory.map((i) => (i.id === iid ? { ...i, ...patch } : i)),
+            },
+            s.library,
+          );
           return {
             characters: {
               ...s.characters,
-              [id]: touch({
-                ...cur,
-                inventory: cur.inventory.map((i) => (i.id === iid ? { ...i, ...patch } : i)),
-              }),
+              [id]: touch(updated),
             },
           };
         }),
 
-      addAction: (id, a) =>
+      addAction: (id, a) => {
+        const aid = uid();
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
           return {
             characters: {
               ...s.characters,
-              [id]: touch({ ...cur, actions: [...(cur.actions ?? []), { ...a, id: uid() }] }),
+              [id]: touch({ ...cur, actions: [...(cur.actions ?? []), { ...a, id: aid }] }),
             },
           };
-        }),
+        });
+        return aid;
+      },
 
       removeAction: (id, aid) =>
         set((s) => {
@@ -638,22 +1988,44 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
-          const ctx = { pb: 2 + Math.floor((Math.max(1, cur.level) - 1) / 4), level: cur.level, abilities: cur.abilities };
-          const matches = (reset: string | undefined, event: 'short' | 'long') =>
-            reset === event || (event === 'long' && reset === 'short');
-          const rechargeOn = (entity: { usesFormula?: string; reset?: string; used?: number; rechargeFormula?: string }, event: 'short' | 'long') => {
-            if (!matches(entity.reset, event)) return entity;
+          const cls = s.library.classes.find((c) => c.id === cur.classId) ?? SEED_CLASSES.find((c) => c.id === cur.classId);
+          const derived = deriveCharacter(cur, cls, s.library);
+          const ctx = { pb: derived.pb, level: cur.level, abilities: derived.effectiveAbilities };
+          // Features with reset === 'short' recharge fully (or by rechargeFormula).
+          // Features with reset === 'long' AND an explicit rechargeFormula (like Rage, Channel Divinity, Wild Shape, Second Wind, Psionic Dice)
+          // regain that partial amount (e.g. 1 use) on a Short Rest and ALL uses on a Long Rest.
+          // Bardic Inspiration at Level 5+ (Font of Inspiration) also recharges on a Short Rest.
+          const rechargeFeatureOnShort = (f: CharacterFeature): CharacterFeature => {
+            const refId = f.sourceRef ? f.sourceRef.split(':')[2] : undefined;
+            const fid = refId || f.id;
+            const isFontOfInspiration =
+              (fid === 'bard-inspiration' || f.name.trim().toLowerCase() === 'bardic inspiration') &&
+              cur.level >= 5;
+            const hasPartialShortRecharge =
+              f.reset === 'long' && Boolean(f.rechargeFormula && f.rechargeFormula.trim());
+            if (f.reset !== 'short' && !isFontOfInspiration && !hasPartialShortRecharge) return f;
+            const max = evalFeatureMaxUses(f, ctx);
+            if (max <= 0) return { ...f, used: 0 };
+            const restore = isFontOfInspiration ? max : computeRecharge(f.rechargeFormula, max, ctx);
+            const used = Math.max(0, Math.min(max, (f.used ?? 0) - restore));
+            return { ...f, used };
+          };
+          const rechargeItemOnShort = (entity: InventoryItem): InventoryItem => {
+            const hasPartial = entity.reset === 'long' && Boolean(entity.rechargeFormula && entity.rechargeFormula.trim());
+            if (entity.reset !== 'short' && !hasPartial) return entity;
             const max = entity.usesFormula ? evalFormula(entity.usesFormula, ctx) : 0;
             if (max <= 0) return { ...entity, used: 0 };
             const restore = computeRecharge(entity.rechargeFormula, max, ctx);
             const used = Math.max(0, Math.min(max, (entity.used ?? 0) - restore));
             return { ...entity, used };
           };
-          const rechargeGrants = (grants: NonNullable<CharacterFeature['grants']> | undefined, event: 'short' | 'long') => {
+          const rechargeGrantsOnShort = (grants: NonNullable<CharacterFeature['grants']> | undefined) => {
             if (!grants?.length) return grants;
             return grants.map((g) => {
               const u = g.uses;
-              if (!u || !matches(u.reset, event)) return g;
+              if (!u) return g;
+              const hasPartial = u.reset === 'long' && Boolean(u.rechargeFormula && u.rechargeFormula.trim());
+              if (u.reset !== 'short' && !hasPartial) return g;
               const max = u.formula ? evalFormula(u.formula, ctx) : 0;
               if (max <= 0) return { ...g, uses: { ...u, used: 0 } } as typeof g;
               const restore = computeRecharge(u.rechargeFormula, max, ctx);
@@ -661,24 +2033,52 @@ export const useAppStore = create<AppState>()(
               return { ...g, uses: { ...u, used } } as typeof g;
             });
           };
-          const newHpCurrent = Math.min(
-            (cur.hpMaxOverride ?? Number.MAX_SAFE_INTEGER),
-            cur.hpCurrent + rolled
+          const maxHp = derived.hpMax;
+          const newHpCurrent = Math.min(maxHp, cur.hpCurrent + Math.max(0, rolled));
+          const hasTireless = cur.features.some(
+            (f) =>
+              (f.level ?? 1) <= cur.level &&
+              (f.id === 'ranger-tireless' ||
+                f.sourceRef?.endsWith(':ranger-tireless') ||
+                f.name.trim().toLowerCase() === 'tireless'),
           );
+          const nextClassResUsed = { ...(cur.classResourcesUsed ?? {}) };
+          for (const res of cls?.resources ?? []) {
+            const hasPartial = res.reset === 'long' && Boolean(res.rechargeFormula && res.rechargeFormula.trim());
+            if (res.reset !== 'short' && !hasPartial) continue;
+            const maxVal = evalClassResourceMax(res, ctx);
+            if (maxVal <= 0) {
+              nextClassResUsed[res.id] = 0;
+              continue;
+            }
+            const restore = computeRecharge(res.rechargeFormula, maxVal, ctx);
+            nextClassResUsed[res.id] = Math.max(0, Math.min(maxVal, (nextClassResUsed[res.id] ?? 0) - restore));
+          }
           return {
             characters: {
               ...s.characters,
               [id]: touch({
                 ...cur,
                 hpCurrent: newHpCurrent,
-                hitDiceUsed: Math.min(cur.level, cur.hitDiceUsed + count),
+                hitDiceUsed: Math.min(Math.max(1, cur.level), cur.hitDiceUsed + count),
+                exhaustion: hasTireless ? Math.max(0, cur.exhaustion - 1) : cur.exhaustion,
+                classResourcesUsed: nextClassResUsed,
                 features: cur.features.map((f) => {
-                  const r = rechargeOn(f, 'short') as typeof f;
-                  return { ...r, grants: rechargeGrants(f.grants, 'short') };
+                  const r = rechargeFeatureOnShort(f);
+                  return { ...r, grants: rechargeGrantsOnShort(f.grants) };
                 }),
                 inventory: cur.inventory.map((i) => {
-                  const r = rechargeOn(i, 'short') as typeof i;
-                  return { ...r, grants: rechargeGrants(i.grants, 'short') };
+                  const r = rechargeItemOnShort(i);
+                  return { ...r, grants: rechargeGrantsOnShort(i.grants) };
+                }),
+                spells: cur.spells.map((sp) => {
+                  const u = sp.freeUses;
+                  if (!u || u.reset !== 'short') return sp;
+                  const max = u.formula ? evalFormula(u.formula, ctx) : 0;
+                  if (max <= 0) return { ...sp, freeUses: { ...u, used: 0 } };
+                  const restore = computeRecharge(u.rechargeFormula, max, ctx);
+                  const used = Math.max(0, Math.min(max, (u.used ?? 0) - restore));
+                  return { ...sp, freeUses: { ...u, used } };
                 }),
                 pactSlotsUsed: 0,
               }),
@@ -690,30 +2090,80 @@ export const useAppStore = create<AppState>()(
         set((s) => {
           const cur = s.characters[id];
           if (!cur) return s;
-          const cls = CLASSES.find((c) => c.id === cur.classId);
-          const max = hpMax(cls, cur.level, cur.abilities, cur.hpMaxOverride);
-          const recover = Math.max(1, Math.floor(cur.level / 2));
-          const ctx = { pb: 2 + Math.floor((Math.max(1, cur.level) - 1) / 4), level: cur.level, abilities: cur.abilities };
-          const rechargeOnLong = (entity: { usesFormula?: string; reset?: string; used?: number; rechargeFormula?: string }) => {
-            if (entity.reset !== 'short' && entity.reset !== 'long') return entity;
-            const m = entity.usesFormula ? evalFormula(entity.usesFormula, ctx) : 0;
-            if (m <= 0) return { ...entity, used: 0 };
-            const restore = computeRecharge(entity.rechargeFormula, m, ctx);
-            const used = Math.max(0, Math.min(m, (entity.used ?? 0) - restore));
-            return { ...entity, used };
+          const cls = s.library.classes.find((c) => c.id === cur.classId) ?? SEED_CLASSES.find((c) => c.id === cur.classId);
+          const derived = deriveCharacter(cur, cls, s.library);
+          const max = derived.hpMax;
+          const recover = Math.max(1, Math.floor(Math.max(1, cur.level) / 2));
+          const ctx = { pb: derived.pb, level: cur.level, abilities: derived.effectiveAbilities };
+          // On a Long Rest, all 'short' and 'long' rest features/grants restore ALL uses (used = 0).
+          // 'dawn' items use their rechargeFormula (e.g. 1d6+1 charges at dawn).
+          const rechargeFeatureOnLong = (f: CharacterFeature): CharacterFeature => {
+            if (f.reset === 'short' || f.reset === 'long') {
+              return { ...f, used: 0 };
+            }
+            if (f.reset === 'dawn') {
+              const m = evalFeatureMaxUses(f, ctx);
+              if (m <= 0) return { ...f, used: 0 };
+              const restore = computeRecharge(f.rechargeFormula, m, ctx);
+              return { ...f, used: Math.max(0, Math.min(m, (f.used ?? 0) - restore)) };
+            }
+            return f;
+          };
+          const rechargeItemOnLong = (i: InventoryItem): InventoryItem => {
+            if (i.reset === 'short' || i.reset === 'long') {
+              return { ...i, used: 0 };
+            }
+            if (i.reset === 'dawn') {
+              const m = i.usesFormula ? evalFormula(i.usesFormula, ctx) : 0;
+              if (m <= 0) return { ...i, used: 0 };
+              const restore = computeRecharge(i.rechargeFormula, m, ctx);
+              return { ...i, used: Math.max(0, Math.min(m, (i.used ?? 0) - restore)) };
+            }
+            return i;
           };
           const rechargeGrantsLong = (grants: NonNullable<CharacterFeature['grants']> | undefined) => {
             if (!grants?.length) return grants;
             return grants.map((g) => {
               const u = g.uses;
-              if (!u || (u.reset !== 'short' && u.reset !== 'long')) return g;
-              const m = u.formula ? evalFormula(u.formula, ctx) : 0;
-              if (m <= 0) return { ...g, uses: { ...u, used: 0 } } as typeof g;
-              const restore = computeRecharge(u.rechargeFormula, m, ctx);
-              const used = Math.max(0, Math.min(m, (u.used ?? 0) - restore));
-              return { ...g, uses: { ...u, used } } as typeof g;
+              if (!u) return g;
+              if (u.reset === 'short' || u.reset === 'long') {
+                return { ...g, uses: { ...u, used: 0 } } as typeof g;
+              }
+              if (u.reset === 'dawn') {
+                const m = u.formula ? evalFormula(u.formula, ctx) : 0;
+                if (m <= 0) return { ...g, uses: { ...u, used: 0 } } as typeof g;
+                const restore = computeRecharge(u.rechargeFormula, m, ctx);
+                const used = Math.max(0, Math.min(m, (u.used ?? 0) - restore));
+                return { ...g, uses: { ...u, used } } as typeof g;
+              }
+              return g;
             });
           };
+          const hasHumanResourceful =
+            (cur.species ?? '').trim().toLowerCase() === 'human' ||
+            cur.features.some(
+              (f) =>
+                f.id === 'hum-resourceful' ||
+                f.sourceRef?.endsWith(':hum-resourceful') ||
+                f.name.trim().toLowerCase() === 'resourceful',
+            );
+          const nextClassResUsedLong = { ...(cur.classResourcesUsed ?? {}) };
+          for (const res of cls?.resources ?? []) {
+            if (res.reset === 'short' || res.reset === 'long') {
+              nextClassResUsedLong[res.id] = 0;
+            } else if (res.reset === 'dawn') {
+              const maxVal = evalClassResourceMax(res, ctx);
+              if (maxVal <= 0) {
+                nextClassResUsedLong[res.id] = 0;
+              } else {
+                const restore = computeRecharge(res.rechargeFormula, maxVal, ctx);
+                nextClassResUsedLong[res.id] = Math.max(
+                  0,
+                  Math.min(maxVal, (nextClassResUsedLong[res.id] ?? 0) - restore),
+                );
+              }
+            }
+          }
           return {
             characters: {
               ...s.characters,
@@ -724,14 +2174,21 @@ export const useAppStore = create<AppState>()(
                 hitDiceUsed: Math.max(0, cur.hitDiceUsed - recover),
                 spellSlotsUsed: {},
                 pactSlotsUsed: 0,
+                classResourcesUsed: nextClassResUsedLong,
                 exhaustion: Math.max(0, cur.exhaustion - 1),
+                inspiration: hasHumanResourceful ? true : cur.inspiration,
                 features: cur.features.map((f) => {
-                  const r = rechargeOnLong(f) as typeof f;
+                  const r = rechargeFeatureOnLong(f);
                   return { ...r, grants: rechargeGrantsLong(f.grants) };
                 }),
                 inventory: cur.inventory.map((i) => {
-                  const r = rechargeOnLong(i) as typeof i;
+                  const r = rechargeItemOnLong(i);
                   return { ...r, grants: rechargeGrantsLong(i.grants) };
+                }),
+                spells: cur.spells.map((sp) => {
+                  const u = sp.freeUses;
+                  if (!u || (u.reset !== 'short' && u.reset !== 'long')) return sp;
+                  return { ...sp, freeUses: { ...u, used: 0 } };
                 }),
                 concentration: { active: false },
                 deathSaves: { successes: 0, failures: 0 },
@@ -745,77 +2202,219 @@ export const useAppStore = create<AppState>()(
           const next = { ...s.characters };
           chars.forEach((c) => {
             const id = c.id || uid();
-            next[id] = { ...c, id };
+            next[id] = syncCharacterFeatures({ ...c, id }, s.library);
           });
           return { characters: next };
         }),
 
-      importAll: (data) =>
-        set((s) => ({
-          characters: data.characters ?? s.characters,
-          library: data.library
+      importBundle: (raw, mode) => {
+        const s = get();
+        let charactersImported = 0;
+        let libraryEntriesAdded = 0;
+
+        // Extract incoming characters
+        let incomingChars: Record<string, Character> = {};
+        if (Array.isArray(raw)) {
+          raw.forEach((c: Character) => {
+            if (c && c.name) incomingChars[c.id || uid()] = c;
+          });
+        } else if (raw?.character && raw.character.name) {
+          const c = raw.character as Character;
+          incomingChars[c.id || uid()] = c;
+        } else if (raw?.characters && typeof raw.characters === 'object') {
+          if (Array.isArray(raw.characters)) {
+            raw.characters.forEach((c: Character) => {
+              if (c && c.name) incomingChars[c.id || uid()] = c;
+            });
+          } else {
+            incomingChars = raw.characters as Record<string, Character>;
+          }
+        }
+
+        const incomingLib: Partial<Library> | undefined = raw?.library;
+
+        let nextLib: Library =
+          mode === 'replace' && incomingLib
             ? {
-                glossary: data.library.glossary ?? s.library.glossary,
-                spells: data.library.spells ?? s.library.spells,
-                features: data.library.features ?? s.library.features,
-                items: data.library.items ?? s.library.items,
-                actions: data.library.actions ?? s.library.actions,
-                basicActions: data.library.basicActions ?? s.library.basicActions ?? seedBasicActions(),
-                custom: data.library.custom ?? s.library.custom,
-                classes: data.library.classes ?? s.library.classes,
-                species: data.library.species ?? s.library.species ?? [],
-                backgrounds: data.library.backgrounds ?? s.library.backgrounds ?? [],
+                classes: clone(incomingLib.classes ?? SEED_CLASSES),
+                species: clone(incomingLib.species ?? SEED_SPECIES),
+                backgrounds: clone(incomingLib.backgrounds ?? SEED_BACKGROUNDS),
+                features: clone(incomingLib.features ?? SEED_FEATURES),
+                spells: clone(incomingLib.spells ?? SEED_SPELLS),
+                items: clone(incomingLib.items ?? SEED_ITEMS),
+                basicActions: clone(incomingLib.basicActions ?? SEED_BASIC_ACTIONS),
+                glossary: clone(incomingLib.glossary ?? SEED_GLOSSARY),
               }
-            : s.library,
-        })),
+            : clone(s.library);
+
+        if (mode === 'merge' && incomingLib) {
+          const categories: LibraryCategory[] = [
+            'classes',
+            'species',
+            'backgrounds',
+            'features',
+            'spells',
+            'items',
+            'basicActions',
+            'glossary',
+          ];
+          for (const cat of categories) {
+            const incList = incomingLib[cat] as any[] | undefined;
+            if (!Array.isArray(incList)) continue;
+            const curList = (nextLib[cat] as any[]) ?? [];
+            const byId = new Map(curList.map((e, idx) => [e.id, idx]));
+            const byName = new Map(curList.map((e, idx) => [(e.name ?? '').toLowerCase(), idx]));
+            for (const entry of incList) {
+              if (!entry || !entry.name) continue;
+              const existingIdx =
+                byId.get(entry.id) ?? byName.get((entry.name ?? '').toLowerCase());
+              if (existingIdx === undefined) {
+                curList.push(clone(entry));
+                libraryEntriesAdded++;
+              } else {
+                // Merge in updated non-builtin or richer entry
+                curList[existingIdx] = { ...curList[existingIdx], ...clone(entry) };
+              }
+            }
+            (nextLib as any)[cat] = curList;
+          }
+        } else if (mode === 'replace' && incomingLib) {
+          libraryEntriesAdded = Object.values(incomingLib).reduce(
+            (sum, arr) => sum + (Array.isArray(arr) ? arr.length : 0),
+            0,
+          );
+        }
+
+        const nextChars: Record<string, Character> =
+          mode === 'replace' && Object.keys(incomingChars).length > 0
+            ? {}
+            : { ...s.characters };
+
+        for (const [k, ch] of Object.entries(incomingChars)) {
+          if (!ch || !ch.name) continue;
+          const id = ch.id || k || uid();
+          nextChars[id] = syncCharacterFeatures({ ...ch, id }, nextLib);
+          charactersImported++;
+        }
+
+        // Re-sync all existing characters against the updated library
+        for (const id of Object.keys(nextChars)) {
+          nextChars[id] = syncCharacterFeatures(nextChars[id], nextLib);
+        }
+
+        set({ characters: nextChars, library: nextLib });
+        return { charactersImported, libraryEntriesAdded };
+      },
 
       // ----- Library CRUD ----------------------------------------------
       addLibraryEntry: (category, entry) => {
         const id = (entry as any).id || uid();
         set((s) => {
-          const list = (s.library[category] as any[]).slice();
-          list.push({ ...(entry as any), id });
-          return { library: { ...s.library, [category]: list } as Library };
+          const list = ((s.library[category] as any[]) ?? []).slice();
+          // Avoid exact duplicate names if saving from sheet; update if identical name exists
+          const existingIdx = list.findIndex(
+            (e) =>
+              e.id === id ||
+              (e.name &&
+                (entry as any).name &&
+                e.name.trim().toLowerCase() === (entry as any).name.trim().toLowerCase()),
+          );
+          if (existingIdx >= 0) {
+            list[existingIdx] = { ...list[existingIdx], ...(entry as any), id: list[existingIdx].id };
+          } else {
+            list.push({ ...(entry as any), id });
+          }
+          const nextLib = { ...s.library, [category]: list } as Library;
+          return { library: nextLib };
         });
         return id;
       },
 
       updateLibraryEntry: (category, id, patch) =>
         set((s) => {
-          const list = (s.library[category] as any[]).map((e) =>
+          const list = ((s.library[category] as any[]) ?? []).map((e) =>
             e.id === id ? { ...e, ...(patch as any) } : e,
           );
-          return { library: { ...s.library, [category]: list } as Library };
+          const nextLib = { ...s.library, [category]: list } as Library;
+          if (category === 'species' || category === 'backgrounds') {
+            const nextChars: Record<string, Character> = {};
+            for (const [cid, ch] of Object.entries(s.characters)) {
+              nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+            }
+            return { library: nextLib, characters: nextChars };
+          }
+          return { library: nextLib };
         }),
 
       removeLibraryEntry: (category, id) =>
         set((s) => {
-          const list = (s.library[category] as any[]).filter((e) => e.id !== id);
-          return { library: { ...s.library, [category]: list } as Library };
+          const list = ((s.library[category] as any[]) ?? []).filter((e) => e.id !== id);
+          const nextLib = { ...s.library, [category]: list } as Library;
+          return { library: nextLib };
         }),
 
-      copyFromLibrary: (characterId, category, libraryEntryId) =>
+      copyFromLibrary: (characterId, category, libraryEntryId, overridePatch) =>
         set((s) => {
           const cur = s.characters[characterId];
           if (!cur) return s;
-          // 'weapons' category: pick from library.items where item has weapon stats
-          const sourceCat: LibraryCategory = category === 'weapons' ? 'items' : (category as LibraryCategory);
-          const tmpl = (s.library[sourceCat] as any[]).find((e) => e.id === libraryEntryId);
+          const sourceCat: LibraryCategory = category === 'weapons' ? 'items' : category;
+          const tmpl = ((s.library[sourceCat] as any[]) ?? []).find((e) => e.id === libraryEntryId);
           if (!tmpl) return s;
-          const copy = { ...tmpl, id: uid() };
-          const next = { ...cur } as Character;
+          const copy = { ...clone(tmpl), ...(overridePatch ?? {}), id: uid() };
+          let next = { ...cur } as Character;
           if (category === 'spells') next.spells = [...cur.spells, copy as SpellEntry];
-          if (category === 'features') next.features = [...cur.features, copy as CharacterFeature];
-          if (category === 'weapons' || category === 'items') {
-            const item = category === 'weapons' ? { ...copy, equipped: true } : copy;
-            next.inventory = [...cur.inventory, item as InventoryItem];
+          if (category === 'features') {
+            const newFeat = copy as CharacterFeature;
+            next.features = [...cur.features, newFeat];
+            next = applyFeatureProficiencyGrants(next, [newFeat]);
           }
-          if (category === 'actions') next.actions = [...(cur.actions ?? []), copy as CharacterAction];
+          if (category === 'weapons' || category === 'items') {
+            const item = (category === 'weapons' ? { ...copy, equipped: true } : copy) as InventoryItem;
+            next.inventory = appendWeaponWithLinkedAmmo(cur.inventory, item);
+          }
+          next = syncCharacterSpells(next, s.library);
           return { characters: { ...s.characters, [characterId]: touch(next) } };
         }),
 
       resetGlossary: () =>
-        set((s) => ({ library: { ...s.library, glossary: seedGlossary() } })),
+        set((s) => ({
+          library: { ...s.library, glossary: mergeById(s.library.glossary, SEED_GLOSSARY) },
+        })),
+
+      resetLibraryCategory: (category) =>
+        set((s) => {
+          if (category === 'glossary') {
+            return { library: { ...s.library, glossary: mergeById(s.library.glossary, SEED_GLOSSARY) } };
+          }
+          if (category === 'classes') {
+            const nextClasses = upsertSeedClasses(s.library.classes, SEED_CLASSES);
+            const nextLib = { ...s.library, classes: nextClasses };
+            const nextChars: Record<string, Character> = {};
+            for (const [cid, ch] of Object.entries(s.characters)) {
+              nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+            }
+            return { library: nextLib, characters: nextChars };
+          }
+          if (category === 'species') {
+            return { library: { ...s.library, species: mergeById(s.library.species, SEED_SPECIES) } };
+          }
+          if (category === 'backgrounds') {
+            return { library: { ...s.library, backgrounds: mergeById(s.library.backgrounds, SEED_BACKGROUNDS) } };
+          }
+          if (category === 'spells') {
+            return { library: { ...s.library, spells: upsertSeedSpells(s.library.spells, SEED_SPELLS) } };
+          }
+          if (category === 'features') {
+            return { library: { ...s.library, features: upsertSeedFeatures(s.library.features, SEED_FEATURES) } };
+          }
+          if (category === 'items') {
+            return { library: { ...s.library, items: mergeById(s.library.items, SEED_ITEMS) } };
+          }
+          if (category === 'basicActions') {
+            return { library: { ...s.library, basicActions: mergeById(s.library.basicActions, SEED_BASIC_ACTIONS) } };
+          }
+          return s;
+        }),
 
       // ----- Class library ---------------------------------------------
       addClass: (entry) => {
@@ -828,6 +2427,7 @@ export const useAppStore = create<AppState>()(
           primaryAbility: entry?.primaryAbility ?? ['str'],
           saves: entry?.saves ?? ['str', 'con'],
           builtin: false,
+          ...(entry?.resources?.length ? { resources: entry.resources } : {}),
           features: entry?.features ?? [],
           subclasses: entry?.subclasses ?? [],
         };
@@ -836,62 +2436,72 @@ export const useAppStore = create<AppState>()(
       },
 
       updateClass: (id, patch) =>
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) => (c.id === id ? { ...c, ...patch } : c)),
-          },
-        })),
+          };
+          const nextChars: Record<string, Character> = {};
+          for (const [cid, ch] of Object.entries(s.characters)) {
+            nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+          }
+          return { library: nextLib, characters: nextChars };
+        }),
 
       removeClass: (id) =>
         set((s) => ({
           library: { ...s.library, classes: s.library.classes.filter((c) => c.id !== id) },
         })),
 
-      resetClasses: () =>
-        set((s) => {
-          const have = new Set(s.library.classes.map((c) => c.id));
-          const merged = [...s.library.classes];
-          for (const seed of seedClasses()) if (!have.has(seed.id)) merged.push(seed);
-          return { library: { ...s.library, classes: merged } };
-        }),
+      resetClasses: () => get().resetLibraryCategory('classes'),
 
       addSubclass: (classId, name) => {
         const subId = uid();
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) =>
               c.id === classId
                 ? { ...c, subclasses: [...c.subclasses, { id: subId, name: name ?? 'New Subclass', features: [] }] }
                 : c,
             ),
-          },
-        }));
+          };
+          return { library: nextLib };
+        });
         return subId;
       },
 
       updateSubclass: (classId, subId, patch) =>
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) =>
               c.id === classId
                 ? { ...c, subclasses: c.subclasses.map((sb) => (sb.id === subId ? { ...sb, ...patch } : sb)) }
                 : c,
             ),
-          },
-        })),
+          };
+          const nextChars: Record<string, Character> = {};
+          for (const [cid, ch] of Object.entries(s.characters)) {
+            nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+          }
+          return { library: nextLib, characters: nextChars };
+        }),
 
       removeSubclass: (classId, subId) =>
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) =>
               c.id === classId ? { ...c, subclasses: c.subclasses.filter((sb) => sb.id !== subId) } : c,
             ),
-          },
-        })),
+          };
+          const nextChars: Record<string, Character> = {};
+          for (const [cid, ch] of Object.entries(s.characters)) {
+            nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+          }
+          return { library: nextLib, characters: nextChars };
+        }),
 
       addClassFeature: (classId, subId, feature) => {
         const fid = uid();
@@ -904,8 +2514,8 @@ export const useAppStore = create<AppState>()(
           ...feature,
           id: fid,
         };
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) => {
               if (c.id !== classId) return c;
@@ -917,14 +2527,19 @@ export const useAppStore = create<AppState>()(
                 ),
               };
             }),
-          },
-        }));
+          };
+          const nextChars: Record<string, Character> = {};
+          for (const [cid, ch] of Object.entries(s.characters)) {
+            nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+          }
+          return { library: nextLib, characters: nextChars };
+        });
         return fid;
       },
 
       updateClassFeature: (classId, subId, fid, patch) =>
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) => {
               if (c.id !== classId) return c;
@@ -940,12 +2555,17 @@ export const useAppStore = create<AppState>()(
                 ),
               };
             }),
-          },
-        })),
+          };
+          const nextChars: Record<string, Character> = {};
+          for (const [cid, ch] of Object.entries(s.characters)) {
+            nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+          }
+          return { library: nextLib, characters: nextChars };
+        }),
 
       removeClassFeature: (classId, subId, fid) =>
-        set((s) => ({
-          library: {
+        set((s) => {
+          const nextLib = {
             ...s.library,
             classes: s.library.classes.map((c) => {
               if (c.id !== classId) return c;
@@ -957,141 +2577,240 @@ export const useAppStore = create<AppState>()(
                 ),
               };
             }),
-          },
-        })),
+          };
+          const nextChars: Record<string, Character> = {};
+          for (const [cid, ch] of Object.entries(s.characters)) {
+            nextChars[cid] = syncCharacterFeatures(ch, nextLib);
+          }
+          return { library: nextLib, characters: nextChars };
+        }),
     }),
     {
       name: STORAGE_KEY,
-      version: 6,
-      storage: createJSONStorage(() => guardedLocalStorage),
-      onRehydrateStorage: () => () => {
-        if (typeof window === 'undefined' || storageListenerAttached) return;
-        storageListenerAttached = true;
-        window.addEventListener('storage', (e) => {
-          if (e.key !== STORAGE_KEY || !e.newValue) return;
-          try {
-            const parsed = JSON.parse(e.newValue);
-            const seq = Number(parsed?.state?._writeSeq) || 0;
-            if (seq > lastSeenSeq) {
-              lastSeenSeq = seq;
-              (useAppStore as any).persist?.rehydrate?.();
-            }
-          } catch { /* ignore */ }
-        });
+      version: 20,
+      storage: createJSONStorage(() => codexStorage),
+      partialize: (state) => ({
+        characters: state.characters,
+        library: state.library,
+        editSaveToLibrary: state.editSaveToLibrary,
+      }),
+      merge: (persistedState: any, currentState) => {
+        if (!persistedState || typeof persistedState !== 'object') {
+          return currentState;
+        }
+        const rawLib: Partial<Library> = persistedState.library ?? {};
+        const mergedLib: Library = {
+          classes: mergeById(rawLib.classes, SEED_CLASSES),
+          species: mergeById(rawLib.species, SEED_SPECIES),
+          backgrounds: mergeById(rawLib.backgrounds, SEED_BACKGROUNDS),
+          features: mergeById(rawLib.features, SEED_FEATURES),
+          spells: mergeById(rawLib.spells, SEED_SPELLS),
+          items: mergeById(rawLib.items, SEED_ITEMS),
+          basicActions: mergeById(rawLib.basicActions, SEED_BASIC_ACTIONS),
+          glossary: mergeById(rawLib.glossary, SEED_GLOSSARY),
+        };
+        const rawChars = persistedState.characters ?? {};
+        const syncedChars: Record<string, Character> = {};
+        for (const cid of Object.keys(rawChars)) {
+          const ch = rawChars[cid];
+          if (ch && ch.name) {
+            syncedChars[cid] = syncCharacterFeatures(ch, mergedLib);
+          }
+        }
+        return {
+          ...currentState,
+          ...persistedState,
+          sheetEditMode: false,
+          library: mergedLib,
+          characters: syncedChars,
+        };
       },
       migrate: (persisted: any, fromVersion) => {
         if (!persisted) return persisted;
-        if (fromVersion < 2) {
-          persisted.library = persisted.library ?? emptyLibrary();
-          // ensure SRD conditions are present in glossary
-          const have = new Set((persisted.library.glossary as GlossaryTerm[]).map((g) => g.id));
-          for (const seed of seedGlossary()) {
-            if (!have.has(seed.id)) persisted.library.glossary.push(seed);
-          }
-        }
-        if (fromVersion < 3) {
-          persisted.library = persisted.library ?? emptyLibrary();
-          if (!Array.isArray(persisted.library.actions)) {
-            persisted.library.actions = seedActions();
-          }
-        }
-        if (fromVersion < 4) {
-          persisted.library = persisted.library ?? emptyLibrary();
-          if (!Array.isArray(persisted.library.classes)) {
-            persisted.library.classes = seedClasses();
-          } else {
-            const have = new Set(persisted.library.classes.map((c: ClassEntry) => c.id));
-            for (const seed of seedClasses()) {
-              if (!have.has(seed.id)) persisted.library.classes.push(seed);
-            }
-          }
-        }
-        if (fromVersion < 5) {
-          // Fold weapons into inventory items with `weapon` block
-          persisted.library = persisted.library ?? emptyLibrary();
-          if (Array.isArray(persisted.library.weapons) && persisted.library.weapons.length) {
-            persisted.library.items = persisted.library.items ?? [];
-            for (const w of persisted.library.weapons) {
-              const { ability, damageDice, damageType, proficient, masteryId, bonus, name, notes, ...rest } = w as any;
-              persisted.library.items.push({
-                ...rest,
-                id: w.id,
-                name: name ?? 'Weapon',
-                qty: 1,
-                equipped: true,
-                notes,
-                weapon: { ability: ability ?? 'str', damageDice: damageDice ?? '1d6', damageType: damageType ?? 'slashing', proficient, masteryId, bonus },
+        persisted.library = persisted.library ?? emptyLibrary();
+        const lib = persisted.library;
+
+        // Fold any legacy custom glossary entries into glossary
+        if (Array.isArray(lib.custom) && lib.custom.length > 0) {
+          lib.glossary = lib.glossary ?? [];
+          const haveG = new Set(lib.glossary.map((g: GlossaryTerm) => g.id));
+          for (const c of lib.custom) {
+            if (c && c.name && !haveG.has(c.id)) {
+              lib.glossary.push({
+                id: c.id,
+                name: c.name,
+                description: c.category ? `*${c.category}.* ${c.description ?? ''}` : (c.description ?? ''),
+                aliases: c.aliases,
               });
             }
           }
-          delete persisted.library.weapons;
+        }
+        delete lib.custom;
+        delete lib.actions;
+        delete lib.weapons;
+
+        if (fromVersion < 8) {
+          lib.glossary = mergeById(lib.glossary, SEED_GLOSSARY);
+          lib.spells = mergeById(lib.spells, SEED_SPELLS);
+          lib.features = mergeById(lib.features, SEED_FEATURES);
+          lib.items = mergeById(lib.items, SEED_ITEMS);
+          lib.species = mergeById(lib.species, SEED_SPECIES);
+          lib.backgrounds = mergeById(lib.backgrounds, SEED_BACKGROUNDS);
+          lib.basicActions = mergeById(lib.basicActions, SEED_BASIC_ACTIONS);
+        }
+
+        if (fromVersion < 10) {
+          lib.spells = upsertSeedSpells(lib.spells, SEED_SPELLS);
+        }
+
+        if (fromVersion < 20) {
+          // Ensure all 12 2024 classes, all 48 default 2024 subclasses, all 10 2024 PHB species (with full PDF traits, lineages, ancestries & actions), 2024 PHB backgrounds, and 2024 PHB feats are up to date
+          lib.glossary = mergeById(lib.glossary, SEED_GLOSSARY);
+          lib.classes = upsertSeedClasses(lib.classes, SEED_CLASSES);
+          lib.features = upsertSeedFeatures(lib.features, SEED_FEATURES);
+          lib.species = mergeById(lib.species, SEED_SPECIES).map((sp: any) => {
+            const seed = SEED_SPECIES.find(
+              (ss) => ss.id === sp.id || ss.name.toLowerCase() === (sp.name ?? '').trim().toLowerCase(),
+            );
+            if (seed) {
+              return {
+                ...clone(seed),
+                id: sp.id ?? seed.id,
+              };
+            }
+            return sp;
+          });
+          lib.backgrounds = mergeById(lib.backgrounds, SEED_BACKGROUNDS).map((b: any) => {
+            const seed = SEED_BACKGROUNDS.find(
+              (sb) => sb.id === b.id || sb.name.toLowerCase() === (b.name ?? '').trim().toLowerCase(),
+            );
+            if (seed) {
+              return {
+                ...clone(seed),
+                id: b.id ?? seed.id,
+              };
+            }
+            return b;
+          });
+          lib.items = mergeById(lib.items, SEED_ITEMS);
+
           if (persisted.characters && typeof persisted.characters === 'object') {
             for (const cid of Object.keys(persisted.characters)) {
-              const ch = persisted.characters[cid];
-              if (!ch) continue;
-              ch.inventory = ch.inventory ?? [];
-              if (Array.isArray(ch.weapons)) {
-                for (const w of ch.weapons) {
-                  const { ability, damageDice, damageType, proficient, masteryId, bonus, name, notes, ...rest } = w as any;
-                  ch.inventory.push({
-                    ...rest,
-                    id: w.id,
-                    name: name ?? 'Weapon',
-                    qty: 1,
-                    equipped: true,
-                    notes,
-                    weapon: { ability: ability ?? 'str', damageDice: damageDice ?? '1d6', damageType: damageType ?? 'slashing', proficient, masteryId, bonus },
+              const ch: Character = persisted.characters[cid];
+              if (ch && ch.name) {
+                // Upgrade any existing feats on the character that match a 2024 seed feat so they get options, inline-action grants, proficiencyGrants, and ability-choice grants while preserving chosen values
+                const upgradedFeatures = (ch.features ?? []).map((cf) => {
+                  if (cf.auto) return cf;
+                  const seedFeat = SEED_FEATURES.find(
+                    (sf) =>
+                      sf.id === cf.id ||
+                      sf.name.trim().toLowerCase() === (cf.name ?? '').trim().toLowerCase(),
+                  );
+                  if (!seedFeat) return cf;
+                  const prevGrants = cf.grants ?? [];
+                  const prevById = new Map(prevGrants.map((g) => [g.id, g]));
+                  const mergedGrants = (seedFeat.grants ?? []).map((sg) => {
+                    const prev = prevById.get(sg.id);
+                    if (!prev) return clone(sg);
+                    return {
+                      ...clone(sg),
+                      ...(prev.uses ? { uses: prev.uses } : {}),
+                      ...(sg.kind === 'ability-choice' && prev.kind === 'ability-choice'
+                        ? { chosenAbility: prev.chosenAbility }
+                        : {}),
+                      ...(sg.kind === 'spell-choice' && prev.kind === 'spell-choice'
+                        ? { chosenSpellId: prev.chosenSpellId }
+                        : {}),
+                    };
                   });
-                }
+                  return {
+                    ...cf,
+                    usesFormula: cf.usesFormula ?? seedFeat.usesFormula,
+                    reset: cf.reset && cf.reset !== 'none' ? cf.reset : seedFeat.reset,
+                    options: seedFeat.options ? clone(seedFeat.options) : cf.options,
+                    optionPrompt: seedFeat.optionPrompt ?? cf.optionPrompt,
+                    optionChoicesCount: seedFeat.optionChoicesCount ?? cf.optionChoicesCount,
+                    proficiencyGrants: seedFeat.proficiencyGrants
+                      ? clone(seedFeat.proficiencyGrants)
+                      : cf.proficiencyGrants,
+                    grants: mergedGrants.length > 0 ? mergedGrants : cf.grants,
+                  };
+                });
+                persisted.characters[cid] = syncCharacterFeatures(
+                  { ...ch, features: upgradedFeatures },
+                  lib,
+                );
               }
-              delete ch.weapons;
             }
           }
         }
-        // Always backfill class shape so older persisted entries don't crash UI
-        if (Array.isArray(persisted.library?.classes)) {
-          persisted.library.classes = persisted.library.classes.map((c: any) => ({
-            ...c,
-            primaryAbility: c.primaryAbility ?? [],
-            saves: c.saves ?? [],
-            features: c.features ?? [],
-            subclasses: (c.subclasses ?? []).map((sb: any) => ({
-              ...sb,
-              features: sb.features ?? [],
-              caster: sb.caster ?? undefined,
-            })),
-          }));
-        }
-        // Backfill new library categories
-        if (persisted.library) {
-          if (!Array.isArray(persisted.library.species)) persisted.library.species = [];
-          if (!Array.isArray(persisted.library.backgrounds)) persisted.library.backgrounds = [];
-          if (!Array.isArray(persisted.library.basicActions)) persisted.library.basicActions = seedBasicActions();
-        }
+
         return persisted;
       },
-    }
-  )
+    },
+  ),
 );
-
-// helpers
-export { uid, SAMPLE_SPELLS };
 
 export const exportAllJson = () => {
   const s = useAppStore.getState();
-  const data = {
-    version: 2,
-    exportedAt: new Date().toISOString(),
-    characters: s.characters,
-    library: s.library,
-  };
-  return JSON.stringify(data, null, 2);
+  return JSON.stringify(
+    {
+      format: 'dnd2024-codex',
+      version: 3,
+      scope: 'full',
+      exportedAt: new Date().toISOString(),
+      characters: s.characters,
+      library: s.library,
+    },
+    null,
+    2,
+  );
 };
 
+export const exportLibraryJson = () => {
+  const s = useAppStore.getState();
+  return JSON.stringify(
+    {
+      format: 'dnd2024-codex',
+      version: 3,
+      scope: 'library',
+      exportedAt: new Date().toISOString(),
+      library: s.library,
+    },
+    null,
+    2,
+  );
+};
+
+/**
+ * Exports a single character ALONG WITH its relevant class, species, and
+ * background entries from the Library so if the character uses homebrew
+ * origins, importing on another device brings them along seamlessly!
+ */
 export const exportCharacterJson = (id: string) => {
-  const c = useAppStore.getState().characters[id];
+  const s = useAppStore.getState();
+  const c = s.characters[id];
   if (!c) return null;
-  return JSON.stringify({ version: 1, character: c }, null, 2);
+  const cls = s.library.classes.find((x) => x.id === c.classId);
+  const sp = s.library.species.find((x) => x.name.toLowerCase() === (c.species ?? '').trim().toLowerCase());
+  const bg = s.library.backgrounds.find((x) => x.name.toLowerCase() === (c.background ?? '').trim().toLowerCase());
+  return JSON.stringify(
+    {
+      format: 'dnd2024-codex',
+      version: 3,
+      scope: 'character',
+      exportedAt: new Date().toISOString(),
+      character: c,
+      characters: { [c.id]: c },
+      library: {
+        ...(cls ? { classes: [cls] } : {}),
+        ...(sp ? { species: [sp] } : {}),
+        ...(bg ? { backgrounds: [bg] } : {}),
+      },
+    },
+    null,
+    2,
+  );
 };
 
 export const downloadJson = (filename: string, json: string) => {
@@ -1102,12 +2821,4 @@ export const downloadJson = (filename: string, json: string) => {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(url);
-};
-
-export const parseImport = (text: string): Character[] => {
-  const data = JSON.parse(text);
-  if (Array.isArray(data)) return data as Character[];
-  if (data.character) return [data.character as Character];
-  if (data.characters) return Object.values(data.characters) as Character[];
-  throw new Error('Unrecognized JSON format');
 };

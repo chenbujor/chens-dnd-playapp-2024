@@ -1,55 +1,173 @@
 import { Link } from 'react-router-dom';
-import { useState, useMemo } from 'react';
-import { ArrowLeft, Plus, Trash2, Search, BookMarked, Sparkles, Backpack, Wand2, ScrollText, Swords, Shield, Leaf, Scroll, Zap } from 'lucide-react';
+import { useState, useMemo, useCallback } from 'react';
+
+function usePersistedSet(storageKey: string): [Set<string>, (next: Set<string> | ((prev: Set<string>) => Set<string>)) => void] {
+  const [setState, setSetState] = useState<Set<string>>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return new Set(parsed.filter((x): x is string => typeof x === 'string'));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return new Set();
+  });
+
+  const update = useCallback(
+    (next: Set<string> | ((prev: Set<string>) => Set<string>)) => {
+      setSetState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(Array.from(resolved)));
+        } catch {
+          // ignore storage errors
+        }
+        return resolved;
+      });
+    },
+    [storageKey],
+  );
+
+  return [setState, update];
+}
+
+function usePersistedBool(storageKey: string, defaultValue: boolean): [boolean, (next: boolean | ((prev: boolean) => boolean)) => void] {
+  const [val, setVal] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem(storageKey);
+      if (raw === 'true') return true;
+      if (raw === 'false') return false;
+    } catch {
+      // ignore
+    }
+    return defaultValue;
+  });
+
+  const update = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setVal((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        try {
+          localStorage.setItem(storageKey, String(resolved));
+        } catch {
+          // ignore
+        }
+        return resolved;
+      });
+    },
+    [storageKey],
+  );
+
+  return [val, update];
+}
+
+function usePersistedNullableString(storageKey: string): [string | null, (next: string | null) => void] {
+  const [val, setVal] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(storageKey);
+    } catch {
+      return null;
+    }
+  });
+
+  const update = useCallback(
+    (next: string | null) => {
+      setVal(next);
+      try {
+        if (next === null) localStorage.removeItem(storageKey);
+        else localStorage.setItem(storageKey, next);
+      } catch {
+        // ignore
+      }
+    },
+    [storageKey],
+  );
+
+  return [val, update];
+}
+import {
+  ArrowLeft, Plus, Trash2, Search, BookMarked, Sparkles, Backpack,
+  Wand2, Shield, Leaf, Scroll, Zap, RotateCcw, Share2, Terminal,
+  ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAppStore, uid } from '@/lib/store';
 import { SmartInput, SmartTextarea } from '@/components/SmartText';
-import { KeywordText } from '@/components/KeywordText';
 import { GrantsEditor } from '@/components/GrantsEditor';
+import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCostPicker';
+import { WeaponAmmoEditor } from '@/components/WeaponAmmoControls';
+import { TransferDialog } from '@/components/TransferDialog';
+import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
 import { cn } from '@/lib/utils';
 import type {
-  GlossaryTerm, CustomEntry, SpellEntry, CharacterFeature, InventoryItem,
-  AbilityKey, SourceType, ResetType, LibraryCategory, LibraryAction, ActionTime,
-  ClassEntry, CasterType, Grant, SpeciesEntry, BackgroundEntry, BasicActionEntry,
+  GlossaryTerm, SpellEntry, CharacterFeature, FeatureOption, InventoryItem,
+  AbilityKey, SourceType, ResetType, ClassEntry, ClassResourceDef, CasterType,
+  SpeciesEntry, BackgroundEntry, BasicActionEntry,
 } from '@/lib/types';
-import { ABILITY_KEYS } from '@/lib/types';
-import { WEAPON_MASTERIES } from '@/lib/srd';
+import { ABILITY_KEYS, ABILITY_NAMES } from '@/lib/types';
 import { SKILLS } from '@/lib/rules';
+import { WEAPON_MASTERIES } from '@/lib/srd';
+import { toast } from 'sonner';
 
-type TabKey = LibraryCategory;
+type TabKey =
+  | 'classes'
+  | 'species'
+  | 'backgrounds'
+  | 'features'
+  | 'spells'
+  | 'items'
+  | 'basicActions'
+  | 'glossary';
 
-type TabKeyExt = Exclude<TabKey, 'weapons'>;
-
-const TABS: { key: TabKeyExt; label: string; icon: any }[] = [
-  { key: 'glossary', label: 'Glossary', icon: BookMarked },
+const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'classes', label: 'Classes', icon: Shield },
   { key: 'species', label: 'Species', icon: Leaf },
   { key: 'backgrounds', label: 'Backgrounds', icon: Scroll },
+  { key: 'features', label: 'Feats & Traits', icon: Sparkles },
   { key: 'spells', label: 'Spells', icon: Wand2 },
-  { key: 'features', label: 'Features', icon: Sparkles },
-  { key: 'items', label: 'Items', icon: Backpack },
-  { key: 'actions', label: 'Actions', icon: Swords },
+  { key: 'items', label: 'Items & Weapons', icon: Backpack },
   { key: 'basicActions', label: 'Basic Actions', icon: Zap },
-  { key: 'custom', label: 'Custom', icon: ScrollText },
+  { key: 'glossary', label: 'Glossary', icon: BookMarked },
 ];
 
 const LibraryPage = () => {
-  const [tab, setTab] = useState<TabKeyExt>('glossary');
+  const [tab, setTab] = useState<TabKey>('classes');
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [consoleOpen, setConsoleOpen] = useState(false);
 
   return (
     <div className="min-h-screen pb-12">
       <header className="border-b border-ink/20 bg-gradient-aged">
         <div className="container py-6 space-y-3">
           <Link to="/" className="inline-flex items-center gap-1 text-sm text-ink-faded hover:text-oxblood-deep">
-            <ArrowLeft className="h-4 w-4" /> Library home
+            <ArrowLeft className="h-4 w-4" /> Character Vault
           </Link>
           <div className="flex items-end justify-between gap-3 flex-wrap">
             <div>
               <h1 className="font-display text-4xl text-ink tracking-wide">The Codex Library</h1>
               <p className="font-script italic text-ink-faded">
-                Reusable templates, glossary terms, and homebrew. Available across all characters.
+                The single source of truth for classes, species, backgrounds, feats, spells, items, and glossary terms — preloaded with core basics and open for homebrew.
               </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                onClick={() => setConsoleOpen(true)}
+                className="border-ink/40 bg-parchment-light hover:bg-secondary font-mono text-xs"
+                title="Open Codex Command Prompt (Ctrl+`)"
+              >
+                <Terminal className="mr-1.5 h-4 w-4" /> Console
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => setTransferOpen(true)}
+                className="border-oxblood/50 bg-parchment-light text-oxblood-deep hover:bg-oxblood/10"
+              >
+                <Share2 className="mr-1.5 h-4 w-4" /> Sync &amp; Transfer Library
+              </Button>
             </div>
           </div>
           <nav className="flex flex-wrap gap-1">
@@ -76,18 +194,18 @@ const LibraryPage = () => {
       </header>
 
       <main className="container py-6 animate-fade-in">
-        {tab === 'glossary' && <GlossaryTab />}
         {tab === 'classes' && <ClassesTab />}
         {tab === 'species' && <SpeciesTab />}
         {tab === 'backgrounds' && <BackgroundsTab />}
-        {tab === 'spells' && <SpellsTab />}
         {tab === 'features' && <FeaturesTab />}
-        
+        {tab === 'spells' && <SpellsTab />}
         {tab === 'items' && <ItemsTab />}
-        {tab === 'actions' && <ActionsTab />}
         {tab === 'basicActions' && <BasicActionsTab />}
-        {tab === 'custom' && <CustomTab />}
+        {tab === 'glossary' && <GlossaryTab />}
       </main>
+
+      <TransferDialog open={transferOpen} onOpenChange={setTransferOpen} />
+      <CodexConsoleDialog open={consoleOpen} onOpenChange={setConsoleOpen} />
     </div>
   );
 };
@@ -118,79 +236,139 @@ const GlossaryTab = () => {
   const add = useAppStore((s) => s.addLibraryEntry);
   const update = useAppStore((s) => s.updateLibraryEntry);
   const remove = useAppStore((s) => s.removeLibraryEntry);
-  const reset = useAppStore((s) => s.resetGlossary);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
   const [q, setQ] = useState('');
+  const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-glossary');
 
   const filtered = useMemo(
     () => list.filter((g) => !q || g.name.toLowerCase().includes(q.toLowerCase())),
     [list, q],
   );
 
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allExpanded = filtered.length > 0 && filtered.every((g) => expandedIds.has(g.id));
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBar value={q} onChange={setQ} placeholder="Search glossary..." />
+        <SearchBar value={q} onChange={setQ} placeholder="Search glossary, conditions, masteries, lore..." />
         <Button
-          onClick={() => add('glossary', { name: 'New Term', description: '' } as Omit<GlossaryTerm, 'id'>)}
+          onClick={() => {
+            const id = add('glossary', { name: 'New Term', description: '' } as Omit<GlossaryTerm, 'id'>);
+            setExpandedIds((prev) => new Set(prev).add(id));
+          }}
           className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
         >
           <Plus className="mr-1.5 h-4 w-4" /> Add Term
         </Button>
         <Button
           variant="outline"
+          size="sm"
+          onClick={() =>
+            setExpandedIds(allExpanded ? new Set() : new Set(filtered.map((g) => g.id)))
+          }
+          disabled={filtered.length === 0}
+          className="h-9 border-ink/40 bg-parchment-light hover:bg-secondary text-xs"
+        >
+          {allExpanded ? (
+            <><ChevronsDownUp className="mr-1 h-3.5 w-3.5" /> Minimize All</>
+          ) : (
+            <><ChevronsUpDown className="mr-1 h-3.5 w-3.5" /> Expand All</>
+          )}
+        </Button>
+        <Button
+          variant="outline"
           onClick={() => {
-            if (confirm('Re-seed SRD conditions into the glossary? Existing entries are kept.')) reset();
+            resetCategory('glossary');
+            toast.success('Restored default glossary terms');
           }}
           className="border-ink/40 bg-parchment-light hover:bg-secondary"
         >
-          Re-seed SRD Conditions
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Defaults
         </Button>
       </div>
       <p className="text-xs italic text-ink-faded">
-        Glossary names are auto-underlined with hover descriptions wherever they appear in any text. Type
+        Glossary names (conditions, weapon masteries, homebrew lore, rules) are auto-underlined with hover descriptions wherever they appear in any text. Type
         <span className="font-mono px-1">\</span> in any description to autocomplete a term.
       </p>
       {filtered.length === 0 ? (
         <EmptyState message="No glossary terms match." />
       ) : (
-        <div className="grid gap-2 md:grid-cols-2">
-          {filtered.map((g) => (
-            <div key={g.id} className="parchment-panel rounded-md p-3 space-y-2">
-              <div className="relative z-10 space-y-2">
-                <div className="flex items-center gap-2">
-                  <SmartInput
-                    value={g.name}
-                    onValueChange={(v) => update('glossary', g.id, { name: v })}
-                    className="font-display"
-                  />
-                  <button
-                    onClick={() => remove('glossary', g.id)}
-                    className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                    aria-label="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+        <div className="grid gap-2 md:grid-cols-2 items-start">
+          {filtered.map((g) => {
+            const isExp = expandedIds.has(g.id);
+            return (
+              <div key={g.id} className="parchment-panel rounded-md p-2.5">
+                <div className="relative z-10 space-y-2">
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(g.id)}
+                      className="text-ink-faded hover:text-ink shrink-0"
+                      title={isExp ? 'Minimize term' : 'Expand term'}
+                    >
+                      {isExp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    </button>
+                    {isExp ? (
+                      <SmartInput
+                        value={g.name}
+                        onValueChange={(v) => update('glossary', g.id, { name: v })}
+                        className="font-display flex-1"
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(g.id)}
+                        className="flex-1 min-w-0 flex items-baseline gap-2 text-left"
+                      >
+                        <span className="font-display text-sm text-ink truncate">{g.name}</span>
+                        {(g.aliases?.length ?? 0) > 0 && (
+                          <span className="text-[0.65rem] italic text-ink-faded truncate">
+                            aka {g.aliases!.join(', ')}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => remove('glossary', g.id)}
+                      className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                      aria-label="Delete"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {isExp && (
+                    <>
+                      <SmartTextarea
+                        value={g.description}
+                        onValueChange={(v) => update('glossary', g.id, { description: v })}
+                        placeholder="Description (use \ to reference other terms)"
+                        rows={3}
+                        className="bg-parchment-light border-ink/30"
+                      />
+                      <Input
+                        value={(g.aliases ?? []).join(', ')}
+                        onChange={(e) =>
+                          update('glossary', g.id, {
+                            aliases: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                          })
+                        }
+                        placeholder="Aliases (comma-separated)"
+                        className="text-xs"
+                      />
+                    </>
+                  )}
                 </div>
-                <SmartTextarea
-                  value={g.description}
-                  onValueChange={(v) => update('glossary', g.id, { description: v })}
-                  placeholder="Description (use \ to reference other terms)"
-                  rows={3}
-                  className="bg-parchment-light border-ink/30"
-                />
-                <Input
-                  value={(g.aliases ?? []).join(', ')}
-                  onChange={(e) =>
-                    update('glossary', g.id, {
-                      aliases: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                    })
-                  }
-                  placeholder="Aliases (comma-separated)"
-                  className="text-xs"
-                />
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -206,33 +384,48 @@ const SpellsTab = () => {
   const add = useAppStore((s) => s.addLibraryEntry);
   const update = useAppStore((s) => s.updateLibraryEntry);
   const remove = useAppStore((s) => s.removeLibraryEntry);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
   const [q, setQ] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = usePersistedNullableString('ssw-lib-open-spell');
 
   const filtered = useMemo(
-    () => list.filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase())),
+    () =>
+      list
+        .filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()) || s.school.toLowerCase().includes(q.toLowerCase()))
+        .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)),
     [list, q],
   );
 
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBar value={q} onChange={setQ} placeholder="Search spell templates..." />
+        <SearchBar value={q} onChange={setQ} placeholder="Search spells by name or school..." />
         <Button
-          onClick={() =>
-            add('spells', {
+          onClick={() => {
+            const id = add('spells', {
               name: 'New Spell', level: 0, school: 'Evocation',
               castingTime: 'Action', range: '60 ft', components: 'V, S',
               duration: 'Instantaneous', description: '',
-            } as Omit<SpellEntry, 'id'>)
-          }
+            } as Omit<SpellEntry, 'id'>);
+            setOpenId(id);
+          }}
           className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
         >
           <Plus className="mr-1.5 h-4 w-4" /> Add Spell
         </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            resetCategory('spells');
+            toast.success('Restored default spells');
+          }}
+          className="border-ink/40 bg-parchment-light hover:bg-secondary"
+        >
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Defaults
+        </Button>
       </div>
       {filtered.length === 0 ? (
-        <EmptyState message="No spell templates yet. Create one and quick-add it to any character's grimoire." />
+        <EmptyState message="No spells match. Add a homebrew spell or restore defaults." />
       ) : (
         <div className="space-y-2">
           {filtered.map((s) => {
@@ -245,7 +438,11 @@ const SpellsTab = () => {
                       onClick={() => setOpenId(open ? null : s.id)}
                       className="font-display text-base text-ink hover:text-oxblood-deep flex-1 text-left"
                     >
-                      {s.name} <span className="text-xs italic text-ink-faded">— {s.level === 0 ? 'Cantrip' : `L${s.level}`} · {s.school}</span>
+                      {s.name}{' '}
+                      <span className="text-xs italic text-ink-faded">
+                        — {s.level === 0 ? 'Cantrip' : `L${s.level}`} · {s.school}
+                        {s.spellLists?.length ? ` (${s.spellLists.join(', ')})` : ''}
+                      </span>
                     </button>
                     <button
                       onClick={() => remove('spells', s.id)}
@@ -332,10 +529,10 @@ const SpellsTab = () => {
 };
 
 // ---------------------------------------------------------------------------
-// Features tab
+// Features / Feats tab
 // ---------------------------------------------------------------------------
 
-const SOURCES: SourceType[] = ['class', 'species', 'feat', 'background', 'item', 'custom'];
+const SOURCES: SourceType[] = ['feat', 'custom', 'class', 'species', 'background'];
 const RESETS: ResetType[] = ['none', 'short', 'long', 'dawn'];
 
 const FeaturesTab = () => {
@@ -343,96 +540,172 @@ const FeaturesTab = () => {
   const add = useAppStore((s) => s.addLibraryEntry);
   const update = useAppStore((s) => s.updateLibraryEntry);
   const remove = useAppStore((s) => s.removeLibraryEntry);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
   const [q, setQ] = useState('');
+  const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-features');
 
   const filtered = useMemo(
     () => list.filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase())),
     [list, q],
   );
 
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allExpanded = filtered.length > 0 && filtered.every((f) => expandedIds.has(f.id));
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBar value={q} onChange={setQ} placeholder="Search features..." />
+        <SearchBar value={q} onChange={setQ} placeholder="Search feats & special traits..." />
         <Button
-          onClick={() =>
-            add('features', { name: 'New Feature', source: 'class', description: '', reset: 'none' } as Omit<CharacterFeature, 'id'>)
-          }
+          onClick={() => {
+            const id = add('features', { name: 'New Feat / Trait', source: 'feat', description: '', reset: 'none' } as Omit<CharacterFeature, 'id'>);
+            setExpandedIds((prev) => new Set(prev).add(id));
+          }}
           className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
         >
-          <Plus className="mr-1.5 h-4 w-4" /> Add Feature
+          <Plus className="mr-1.5 h-4 w-4" /> Add Feat / Trait
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            setExpandedIds(allExpanded ? new Set() : new Set(filtered.map((f) => f.id)))
+          }
+          disabled={filtered.length === 0}
+          className="h-9 border-ink/40 bg-parchment-light hover:bg-secondary text-xs"
+        >
+          {allExpanded ? (
+            <><ChevronsDownUp className="mr-1 h-3.5 w-3.5" /> Minimize All</>
+          ) : (
+            <><ChevronsUpDown className="mr-1 h-3.5 w-3.5" /> Expand All</>
+          )}
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            resetCategory('features');
+            toast.success('Restored default feats');
+          }}
+          className="border-ink/40 bg-parchment-light hover:bg-secondary"
+        >
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Defaults
         </Button>
       </div>
+      <p className="text-xs italic text-ink-faded">
+        Standalone feats, boons, and special traits that can be added to any character. (Class, Species, and Background features live inside their own tabs and auto-sync to characters.)
+      </p>
       {filtered.length === 0 ? (
-        <EmptyState message="No feature templates yet." />
+        <EmptyState message="No feat or trait templates match." />
       ) : (
-        <div className="space-y-2">
-          {filtered.map((f) => (
-            <div key={f.id} className="parchment-panel rounded-md p-3">
-              <div className="relative z-10 space-y-2">
-                <div className="flex items-center gap-2">
-                  <SmartInput
-                    value={f.name}
-                    onValueChange={(v) => update('features', f.id, { name: v })}
-                    className="font-display flex-1"
-                  />
-                  <select
-                    value={f.source}
-                    onChange={(e) => update('features', f.id, { source: e.target.value as SourceType })}
-                    className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm"
-                  >
-                    {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                  <button
-                    onClick={() => remove('features', f.id)}
-                    className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                    aria-label="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+        <div className="space-y-1.5">
+          {filtered.map((f) => {
+            const isExp = expandedIds.has(f.id);
+            return (
+              <div key={f.id} className="parchment-panel rounded-md p-2.5">
+                <div className="relative z-10 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(f.id)}
+                      className="text-ink-faded hover:text-ink shrink-0"
+                      title={isExp ? 'Minimize feat' : 'Expand feat'}
+                    >
+                      {isExp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    </button>
+                    {isExp ? (
+                      <>
+                        <SmartInput
+                          value={f.name}
+                          onValueChange={(v) => update('features', f.id, { name: v })}
+                          className="font-display flex-1"
+                        />
+                        <select
+                          value={f.source}
+                          onChange={(e) => update('features', f.id, { source: e.target.value as SourceType })}
+                          className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm"
+                        >
+                          {SOURCES.map((s) => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(f.id)}
+                        className="flex-1 min-w-0 flex items-center gap-2 text-left flex-wrap"
+                      >
+                        <span className="font-display text-sm text-ink truncate">{f.name}</span>
+                        <span className="rounded-sm border border-ink/25 bg-parchment px-1.5 py-0.2 text-[0.62rem] uppercase text-ink-faded">
+                          {f.sourceLabel || f.source}
+                        </span>
+                        {f.usesFormula && (
+                          <span className="text-[0.65rem] font-mono text-oxblood-deep">
+                            {f.usesFormula}/{f.reset ?? 'none'}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => remove('features', f.id)}
+                      className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                      aria-label="Delete"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {isExp && (
+                    <>
+                      <div className="grid gap-2 sm:grid-cols-3">
+                        <Input
+                          value={f.sourceLabel ?? ''}
+                          onChange={(e) => update('features', f.id, { sourceLabel: e.target.value })}
+                          placeholder="Source label (e.g. Origin Feat, General Feat)"
+                        />
+                        <Input
+                          value={f.usesFormula ?? ''}
+                          onChange={(e) => update('features', f.id, { usesFormula: e.target.value })}
+                          placeholder="Uses (3, PB, 1+CHA)"
+                          className="font-mono text-sm"
+                        />
+                        <select
+                          value={f.reset ?? 'none'}
+                          onChange={(e) => update('features', f.id, { reset: e.target.value as ResetType })}
+                          className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm"
+                        >
+                          {RESETS.map((r) => <option key={r} value={r}>{r} rest</option>)}
+                        </select>
+                      </div>
+                      {f.reset && f.reset !== 'none' && (
+                        <Input
+                          value={f.rechargeFormula ?? ''}
+                          onChange={(e) => update('features', f.id, { rechargeFormula: e.target.value })}
+                          placeholder="Recharge amount (blank = all; e.g. 1, 1d4, PB)"
+                          className="font-mono text-sm"
+                        />
+                      )}
+                      <SmartTextarea
+                        value={f.description}
+                        onValueChange={(v) => update('features', f.id, { description: v })}
+                        placeholder="Description"
+                        rows={3}
+                        className="bg-parchment-light border-ink/30"
+                      />
+                      <GrantsEditor
+                        grants={f.grants}
+                        onChange={(grants) => update('features', f.id, { grants })}
+                      />
+                    </>
+                  )}
                 </div>
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <Input
-                    value={f.sourceLabel ?? ''}
-                    onChange={(e) => update('features', f.id, { sourceLabel: e.target.value })}
-                    placeholder="Source label (e.g. Fighter)"
-                  />
-                  <Input
-                    value={f.usesFormula ?? ''}
-                    onChange={(e) => update('features', f.id, { usesFormula: e.target.value })}
-                    placeholder="Uses (3, PB, 1+CHA)"
-                    className="font-mono text-sm"
-                  />
-                  <select
-                    value={f.reset ?? 'none'}
-                    onChange={(e) => update('features', f.id, { reset: e.target.value as ResetType })}
-                    className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm"
-                  >
-                    {RESETS.map((r) => <option key={r} value={r}>{r} rest</option>)}
-                  </select>
-                </div>
-                {f.reset && f.reset !== 'none' && (
-                  <Input
-                    value={f.rechargeFormula ?? ''}
-                    onChange={(e) => update('features', f.id, { rechargeFormula: e.target.value })}
-                    placeholder="Recharge amount (blank = all; e.g. 1, 1d4, PB)"
-                    className="font-mono text-sm"
-                  />
-                )}
-                <SmartTextarea
-                  value={f.description}
-                  onValueChange={(v) => update('features', f.id, { description: v })}
-                  placeholder="Description"
-                  rows={3}
-                  className="bg-parchment-light border-ink/30"
-                />
-                <GrantsEditor
-                  grants={f.grants}
-                  onChange={(grants) => update('features', f.id, { grants })}
-                />
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -440,24 +713,19 @@ const FeaturesTab = () => {
 };
 
 // ---------------------------------------------------------------------------
-// Weapons tab
+// Items & Weapons tab
 // ---------------------------------------------------------------------------
 
 const ABIL: AbilityKey[] = ABILITY_KEYS;
-
-// (Weapons tab removed — weapon stats live inside Items now.)
-
-
-// ---------------------------------------------------------------------------
-// Items tab
-// ---------------------------------------------------------------------------
 
 const ItemsTab = () => {
   const list = useAppStore((s) => s.library.items);
   const add = useAppStore((s) => s.addLibraryEntry);
   const update = useAppStore((s) => s.updateLibraryEntry);
   const remove = useAppStore((s) => s.removeLibraryEntry);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
   const [q, setQ] = useState('');
+  const [openId, setOpenId] = usePersistedNullableString('ssw-lib-open-item');
 
   const filtered = useMemo(
     () => list.filter((i) => !q || i.name.toLowerCase().includes(q.toLowerCase())),
@@ -467,436 +735,196 @@ const ItemsTab = () => {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchBar value={q} onChange={setQ} placeholder="Search items..." />
+        <SearchBar value={q} onChange={setQ} placeholder="Search weapons, armor, potions, magic items..." />
         <Button
-          onClick={() => add('items', { name: 'New Item', qty: 1 } as Omit<InventoryItem, 'id'>)}
+          onClick={() => {
+            const id = add('items', { name: 'New Item', qty: 1 } as Omit<InventoryItem, 'id'>);
+            setOpenId(id);
+          }}
           className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
         >
-          <Plus className="mr-1.5 h-4 w-4" /> Add Item
+          <Plus className="mr-1.5 h-4 w-4" /> Add Item / Weapon
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            resetCategory('items');
+            toast.success('Restored default items & weapons');
+          }}
+          className="border-ink/40 bg-parchment-light hover:bg-secondary"
+        >
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Defaults
         </Button>
       </div>
       {filtered.length === 0 ? (
-        <EmptyState message="No item templates yet." />
+        <EmptyState message="No item templates match." />
       ) : (
         <div className="space-y-2">
-          {filtered.map((i) => (
-            <div key={i.id} className="parchment-panel rounded-md p-3">
-              <div className="relative z-10 space-y-2">
-                <div className="flex items-center gap-2">
-                  <SmartInput value={i.name} onValueChange={(v) => update('items', i.id, { name: v })} className="font-display flex-1" />
-                  <Input type="number" min={1} value={i.qty} onChange={(e) => update('items', i.id, { qty: Math.max(1, parseInt(e.target.value || '1', 10)) })} className="w-16 text-center" />
-                  <Input type="number" step="0.1" placeholder="lb" value={i.weight ?? ''} onChange={(e) => update('items', i.id, { weight: e.target.value ? parseFloat(e.target.value) : undefined })} className="w-16 text-center" />
-                  <button onClick={() => remove('items', i.id)} className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10" aria-label="Delete">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="flex flex-wrap items-center gap-3 text-xs">
-                  <label className="flex items-center gap-1.5">
-                    <input type="checkbox" checked={i.attunable ?? false} onChange={(e) => update('items', i.id, { attunable: e.target.checked })} className="accent-oxblood" />
-                    Attunable
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <input type="checkbox" checked={i.equipped ?? false} onChange={(e) => update('items', i.id, { equipped: e.target.checked })} className="accent-oxblood" />
-                    Equipped by default
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={!!i.weapon}
-                      onChange={(e) => update('items', i.id, { weapon: e.target.checked ? { ability: 'str', damageDice: '1d6', damageType: 'slashing', proficient: true } : undefined })}
-                      className="accent-oxblood"
-                    />
-                    This is a weapon
-                  </label>
-                </div>
-                {i.weapon && (
-                  <div className="rounded-sm border border-ink/20 bg-parchment-light/50 p-2 space-y-2">
-                    <div className="text-xs font-display uppercase tracking-wider text-ink-faded">Weapon stats</div>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
-                      <label className="flex flex-col text-ink-faded">
-                        Ability
-                        <select
-                          value={i.weapon.ability}
-                          onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, ability: e.target.value as AbilityKey } })}
-                          className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 uppercase"
-                        >
-                          {ABIL.map((a) => <option key={a} value={a}>{a}</option>)}
-                        </select>
-                      </label>
-                      <label className="flex flex-col text-ink-faded">
-                        Damage
-                        <Input value={i.weapon.damageDice} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, damageDice: e.target.value } })} className="mt-0.5 h-8" />
-                      </label>
-                      <label className="flex flex-col text-ink-faded">
-                        Type
-                        <Input value={i.weapon.damageType} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, damageType: e.target.value } })} className="mt-0.5 h-8" />
-                      </label>
-                      <label className="flex flex-col text-ink-faded">
-                        Bonus
-                        <Input type="number" value={i.weapon.bonus ?? 0} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, bonus: parseInt(e.target.value || '0', 10) } })} className="mt-0.5 h-8" />
-                      </label>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-3 text-xs">
-                      <label className="flex items-center gap-1.5">
-                        <input type="checkbox" checked={i.weapon.proficient ?? false} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, proficient: e.target.checked } })} className="accent-oxblood" />
-                        Proficient
-                      </label>
-                      <label className="flex items-center gap-1.5 flex-1">
-                        Mastery:
-                        <select
-                          value={i.weapon.masteryId ?? ''}
-                          onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, masteryId: e.target.value || undefined } })}
-                          className="flex-1 rounded-sm border border-ink/40 bg-parchment-light px-1.5 py-0.5"
-                        >
-                          <option value="">— none —</option>
-                          {WEAPON_MASTERIES.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-                        </select>
-                      </label>
-                    </div>
-                  </div>
-                )}
-                <SmartTextarea
-                  value={i.description ?? ''}
-                  onValueChange={(v) => update('items', i.id, { description: v })}
-                  placeholder="Description (use \ to reference glossary)"
-                  rows={3}
-                  className="bg-parchment-light border-ink/30"
-                />
-                <SmartTextarea
-                  value={i.notes ?? ''}
-                  onValueChange={(v) => update('items', i.id, { notes: v })}
-                  placeholder="Quick notes / properties"
-                  rows={1}
-                  className="bg-parchment-light border-ink/30 text-xs"
-                />
-                <div className="rounded-sm border border-ink/20 bg-parchment-light/50 p-2 space-y-2">
-                  <div className="text-xs font-display uppercase tracking-wider text-ink-faded">Charges</div>
-                  <div className="grid gap-2 sm:grid-cols-3 text-xs">
-                    <label className="flex flex-col text-ink-faded">
-                      Max (uses formula)
-                      <Input
-                        value={i.usesFormula ?? ''}
-                        onChange={(e) => update('items', i.id, { usesFormula: e.target.value || undefined })}
-                        placeholder="3, PB, 1 + CHA"
-                        className="mt-0.5 h-8 font-mono"
-                      />
-                    </label>
-                    <label className="flex flex-col text-ink-faded">
-                      Reset
-                      <select
-                        value={i.reset ?? 'none'}
-                        onChange={(e) => update('items', i.id, { reset: e.target.value as ResetType })}
-                        className="mt-0.5 h-8 rounded-sm border border-ink/40 bg-parchment-light px-2"
-                      >
-                        {RESETS.map((r) => <option key={r} value={r}>{r} rest</option>)}
-                      </select>
-                    </label>
-                    {i.reset && i.reset !== 'none' && (
-                      <label className="flex flex-col text-ink-faded">
-                        Recharge amount
-                        <Input
-                          value={i.rechargeFormula ?? ''}
-                          onChange={(e) => update('items', i.id, { rechargeFormula: e.target.value || undefined })}
-                          placeholder="all, 1, 1d4"
-                          className="mt-0.5 h-8 font-mono"
-                        />
-                      </label>
-                    )}
-                  </div>
-                </div>
-                <GrantsEditor
-                  grants={i.grants}
-                  onChange={(grants) => update('items', i.id, { grants })}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// Custom tab
-// ---------------------------------------------------------------------------
-
-const CustomTab = () => {
-  const list = useAppStore((s) => s.library.custom);
-  const add = useAppStore((s) => s.addLibraryEntry);
-  const update = useAppStore((s) => s.updateLibraryEntry);
-  const remove = useAppStore((s) => s.removeLibraryEntry);
-  const [q, setQ] = useState('');
-
-  const filtered = useMemo(
-    () => list.filter((c) => !q || c.name.toLowerCase().includes(q.toLowerCase()) || c.category.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
-  );
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchBar value={q} onChange={setQ} placeholder="Search custom (race, faction, lore…)" />
-        <Button
-          onClick={() => add('custom', { name: 'New Entry', category: 'Race', description: '' } as Omit<CustomEntry, 'id'>)}
-          className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
-        >
-          <Plus className="mr-1.5 h-4 w-4" /> Add Entry
-        </Button>
-      </div>
-      <p className="text-xs italic text-ink-faded">
-        For things outside the standard categories — races, factions, world lore, homebrew rules. Tick
-        <span className="font-semibold"> "Treat as glossary term"</span> to make the entry's name auto-underline and
-        appear in <span className="font-mono">\</span> autocomplete like a glossary entry.
-      </p>
-      {filtered.length === 0 ? (
-        <EmptyState message="No custom entries yet." />
-      ) : (
-        <div className="space-y-2">
-          {filtered.map((c) => (
-            <div key={c.id} className="parchment-panel rounded-md p-3">
-              <div className="relative z-10 space-y-2">
-                <div className="flex items-center gap-2">
-                  <SmartInput value={c.name} onValueChange={(v) => update('custom', c.id, { name: v })} className="font-display flex-1" />
-                  <Input
-                    value={c.category}
-                    onChange={(e) => update('custom', c.id, { category: e.target.value })}
-                    placeholder="Category"
-                    className="w-40"
-                  />
-                  <button onClick={() => remove('custom', c.id)} className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10" aria-label="Delete">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-                <SmartTextarea
-                  value={c.description}
-                  onValueChange={(v) => update('custom', c.id, { description: v })}
-                  placeholder="Description"
-                  rows={3}
-                  className="bg-parchment-light border-ink/30"
-                />
-                <div className="flex flex-wrap items-center gap-3">
-                  <label className="flex items-center gap-1.5 text-sm">
-                    <input
-                      type="checkbox"
-                      checked={c.treatAsGlossary ?? false}
-                      onChange={(e) => update('custom', c.id, { treatAsGlossary: e.target.checked })}
-                      className="accent-oxblood"
-                    />
-                    Treat as glossary term
-                  </label>
-                  {c.treatAsGlossary && (
-                    <Input
-                      value={(c.aliases ?? []).join(', ')}
-                      onChange={(e) => update('custom', c.id, { aliases: e.target.value.split(',').map((s) => s.trim()).filter(Boolean) })}
-                      placeholder="Aliases (comma-separated)"
-                      className="text-xs flex-1 min-w-40"
-                    />
-                  )}
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-};
-
-// ---------------------------------------------------------------------------
-// Actions tab
-// ---------------------------------------------------------------------------
-
-const ACTION_TIMES: ActionTime[] = ['action', 'bonus', 'reaction', 'free', 'special'];
-
-const ActionsTab = () => {
-  const list = useAppStore((s) => s.library.actions);
-  const add = useAppStore((s) => s.addLibraryEntry);
-  const update = useAppStore((s) => s.updateLibraryEntry);
-  const remove = useAppStore((s) => s.removeLibraryEntry);
-  const [q, setQ] = useState('');
-
-  const filtered = useMemo(
-    () => list.filter((a) => !q || a.name.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
-  );
-
-  // Toggle between rolling with a flat ability or a skill
-  const setRoll = (id: string, kind: 'ability' | 'skill', value: string) => {
-    if (kind === 'ability') {
-      update('actions', id, { ability: value as AbilityKey, skill: undefined });
-    } else {
-      update('actions', id, { skill: value, ability: undefined });
-    }
-  };
-
-  return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <SearchBar value={q} onChange={setQ} placeholder="Search actions..." />
-        <Button
-          onClick={() =>
-            add('actions', {
-              name: 'New Action',
-              actionTime: 'action',
-              ability: 'str',
-              proficient: true,
-              description: '',
-            } as Omit<LibraryAction, 'id'>)
-          }
-          className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
-        >
-          <Plus className="mr-1.5 h-4 w-4" /> Add Action
-        </Button>
-      </div>
-      <p className="text-xs italic text-ink-faded">
-        Combat actions like Shove, Grapple, or homebrew. Each one defaults to a specific ability score
-        or skill — when added to a character you can override which one to roll with.
-      </p>
-      {filtered.length === 0 ? (
-        <EmptyState message="No actions yet." />
-      ) : (
-        <div className="space-y-2">
-          {filtered.map((a) => {
-            const useSkill = !!a.skill;
+          {filtered.map((i) => {
+            const open = openId === i.id;
             return (
-              <div key={a.id} className="parchment-panel rounded-md p-3">
+              <div key={i.id} className="parchment-panel rounded-md p-3">
                 <div className="relative z-10 space-y-2">
                   <div className="flex items-center gap-2">
-                    <SmartInput
-                      value={a.name}
-                      onValueChange={(v) => update('actions', a.id, { name: v })}
-                      className="font-display flex-1"
-                    />
-                    <select
-                      value={a.actionTime ?? 'action'}
-                      onChange={(e) => update('actions', a.id, { actionTime: e.target.value as ActionTime })}
-                      className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm capitalize"
-                    >
-                      {ACTION_TIMES.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
                     <button
-                      onClick={() => remove('actions', a.id)}
+                      onClick={() => setOpenId(open ? null : i.id)}
+                      className="font-display text-base text-ink hover:text-oxblood-deep flex-1 text-left"
+                    >
+                      {i.name}
+                      {i.weapon ? (
+                        <span className="text-xs italic text-oxblood-deep ml-2">
+                          Weapon · {i.weapon.damageDice} {i.weapon.damageType}
+                        </span>
+                      ) : (
+                        <span className="text-xs italic text-ink-faded ml-2">Gear / Item</span>
+                      )}
+                    </button>
+                    <button
+                      onClick={() => remove('items', i.id)}
                       className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
                       aria-label="Delete"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-3 text-xs">
-                    <label className="flex flex-col text-ink-faded">
-                      Roll type
-                      <select
-                        value={useSkill ? 'skill' : 'ability'}
-                        onChange={(e) => {
-                          if (e.target.value === 'skill') {
-                            setRoll(a.id, 'skill', a.skill ?? 'athletics');
-                          } else {
-                            setRoll(a.id, 'ability', a.ability ?? 'str');
-                          }
-                        }}
-                        className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1"
-                      >
-                        <option value="ability">Ability check</option>
-                        <option value="skill">Skill check</option>
-                      </select>
-                    </label>
-                    {useSkill ? (
-                      <label className="flex flex-col text-ink-faded">
-                        Skill
-                        <select
-                          value={a.skill ?? 'athletics'}
-                          onChange={(e) => setRoll(a.id, 'skill', e.target.value)}
-                          className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1"
-                        >
-                          {SKILLS.map((s) => (
-                            <option key={s.id} value={s.id}>{s.name} ({s.ability.toUpperCase()})</option>
-                          ))}
-                        </select>
-                      </label>
-                    ) : (
-                      <label className="flex flex-col text-ink-faded">
-                        Ability
-                        <select
-                          value={a.ability ?? 'str'}
-                          onChange={(e) => setRoll(a.id, 'ability', e.target.value)}
-                          className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 uppercase"
-                        >
-                          {ABILITY_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
-                        </select>
-                      </label>
-                    )}
-                    <label className="flex flex-col text-ink-faded">
-                      Range
-                      <Input
-                        value={a.range ?? ''}
-                        onChange={(e) => update('actions', a.id, { range: e.target.value })}
-                        placeholder="5 ft"
-                        className="mt-0.5 h-8"
+                  {!open && i.description && (
+                    <p className="text-xs text-ink-faded line-clamp-2">{i.description}</p>
+                  )}
+                  {open && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center gap-2">
+                        <SmartInput value={i.name} onValueChange={(v) => update('items', i.id, { name: v })} className="font-display flex-1" />
+                        <Input type="number" min={1} value={i.qty} onChange={(e) => update('items', i.id, { qty: Math.max(1, parseInt(e.target.value || '1', 10)) })} className="w-16 text-center" title="Default Quantity" />
+                        <Input type="number" step="0.1" placeholder="lb" value={i.weight ?? ''} onChange={(e) => update('items', i.id, { weight: e.target.value ? parseFloat(e.target.value) : undefined })} className="w-16 text-center" title="Weight (lb)" />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-3 text-xs">
+                        <label className="flex items-center gap-1.5">
+                          <input type="checkbox" checked={i.attunable ?? false} onChange={(e) => update('items', i.id, { attunable: e.target.checked })} className="accent-oxblood" />
+                          Attunable
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                          <input type="checkbox" checked={i.equipped ?? false} onChange={(e) => update('items', i.id, { equipped: e.target.checked })} className="accent-oxblood" />
+                          Equipped by default
+                        </label>
+                        <label className="flex items-center gap-1.5">
+                          <input
+                            type="checkbox"
+                            checked={!!i.weapon}
+                            onChange={(e) => update('items', i.id, { weapon: e.target.checked ? { ability: 'str', damageDice: '1d6', damageType: 'slashing', proficient: true } : undefined })}
+                            className="accent-oxblood"
+                          />
+                          This is a weapon
+                        </label>
+                      </div>
+                      {i.weapon && (
+                        <div className="rounded-sm border border-ink/20 bg-parchment-light/50 p-2 space-y-2">
+                          <div className="text-xs font-display uppercase tracking-wider text-ink-faded">Weapon stats</div>
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-xs">
+                            <label className="flex flex-col text-ink-faded">
+                              Ability
+                              <select
+                                value={i.weapon.ability}
+                                onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, ability: e.target.value as AbilityKey } })}
+                                className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 uppercase"
+                              >
+                                {ABIL.map((a) => <option key={a} value={a}>{a}</option>)}
+                              </select>
+                            </label>
+                            <label className="flex flex-col text-ink-faded">
+                              Damage
+                              <Input value={i.weapon.damageDice} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, damageDice: e.target.value } })} className="mt-0.5 h-8" />
+                            </label>
+                            <label className="flex flex-col text-ink-faded">
+                              Type
+                              <Input value={i.weapon.damageType} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, damageType: e.target.value } })} className="mt-0.5 h-8" />
+                            </label>
+                            <label className="flex flex-col text-ink-faded">
+                              Bonus
+                              <Input type="number" value={i.weapon.bonus ?? 0} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, bonus: parseInt(e.target.value || '0', 10) } })} className="mt-0.5 h-8" />
+                            </label>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-3 text-xs">
+                            <label className="flex items-center gap-1.5">
+                              <input type="checkbox" checked={i.weapon.proficient ?? false} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, proficient: e.target.checked } })} className="accent-oxblood" />
+                              Proficient
+                            </label>
+                            <label className="flex items-center gap-1.5" title="Add ability modifier to weapon damage">
+                              <input type="checkbox" checked={i.weapon.addAbilityToDamage !== false} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, addAbilityToDamage: e.target.checked } })} className="accent-oxblood" />
+                              Ability Mod to Dmg
+                            </label>
+                            <label className="flex items-center gap-1.5 flex-1">
+                              Mastery:
+                              <select
+                                value={i.weapon.masteryId ?? ''}
+                                onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, masteryId: e.target.value || undefined } })}
+                                className="flex-1 rounded-sm border border-ink/40 bg-parchment-light px-1.5 py-0.5"
+                              >
+                                <option value="">— none —</option>
+                                {WEAPON_MASTERIES.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+                              </select>
+                            </label>
+                          </div>
+                          <WeaponAmmoEditor
+                            value={i.weapon.ammo}
+                            onChange={(ammo) => update('items', i.id, { weapon: { ...i.weapon!, ammo } })}
+                          />
+                        </div>
+                      )}
+                      <SmartTextarea
+                        value={i.description ?? ''}
+                        onValueChange={(v) => update('items', i.id, { description: v })}
+                        placeholder="Description (use \ to reference glossary)"
+                        rows={3}
+                        className="bg-parchment-light border-ink/30"
                       />
-                    </label>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                    <label className="flex flex-col text-ink-faded">
-                      Damage dice (optional)
-                      <Input
-                        value={a.damageDice ?? ''}
-                        onChange={(e) => update('actions', a.id, { damageDice: e.target.value })}
-                        placeholder="1d6"
-                        className="mt-0.5 h-8"
+                      <SmartTextarea
+                        value={i.notes ?? ''}
+                        onValueChange={(v) => update('items', i.id, { notes: v })}
+                        placeholder="Quick notes / properties"
+                        rows={1}
+                        className="bg-parchment-light border-ink/30 text-xs"
                       />
-                    </label>
-                    <label className="flex flex-col text-ink-faded">
-                      Damage type
-                      <Input
-                        value={a.damageType ?? ''}
-                        onChange={(e) => update('actions', a.id, { damageType: e.target.value })}
-                        placeholder="bludgeoning"
-                        className="mt-0.5 h-8"
+                      <div className="rounded-sm border border-ink/20 bg-parchment-light/50 p-2 space-y-2">
+                        <div className="text-xs font-display uppercase tracking-wider text-ink-faded">Charges</div>
+                        <div className="grid gap-2 sm:grid-cols-3 text-xs">
+                          <label className="flex flex-col text-ink-faded">
+                            Max (uses formula)
+                            <Input
+                              value={i.usesFormula ?? ''}
+                              onChange={(e) => update('items', i.id, { usesFormula: e.target.value || undefined })}
+                              placeholder="3, PB, 1 + CHA"
+                              className="mt-0.5 h-8 font-mono"
+                            />
+                          </label>
+                          <label className="flex flex-col text-ink-faded">
+                            Reset
+                            <select
+                              value={i.reset ?? 'none'}
+                              onChange={(e) => update('items', i.id, { reset: e.target.value as ResetType })}
+                              className="mt-0.5 h-8 rounded-sm border border-ink/40 bg-parchment-light px-2"
+                            >
+                              {RESETS.map((r) => <option key={r} value={r}>{r} rest</option>)}
+                            </select>
+                          </label>
+                          {i.reset && i.reset !== 'none' && (
+                            <label className="flex flex-col text-ink-faded">
+                              Recharge amount
+                              <Input
+                                value={i.rechargeFormula ?? ''}
+                                onChange={(e) => update('items', i.id, { rechargeFormula: e.target.value || undefined })}
+                                placeholder="all, 1, 1d4"
+                                className="mt-0.5 h-8 font-mono"
+                              />
+                            </label>
+                          )}
+                        </div>
+                      </div>
+                      <GrantsEditor
+                        grants={i.grants}
+                        onChange={(grants) => update('items', i.id, { grants })}
                       />
-                    </label>
-                  </div>
-                  <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                    <label className="flex flex-col text-ink-faded">
-                      Save ability (optional)
-                      <select
-                        value={a.saveAbility ?? ''}
-                        onChange={(e) => update('actions', a.id, { saveAbility: (e.target.value || undefined) as AbilityKey | undefined })}
-                        className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 uppercase"
-                      >
-                        <option value="">— none —</option>
-                        {ABILITY_KEYS.map((k) => <option key={k} value={k}>{k}</option>)}
-                      </select>
-                    </label>
-                    <label className="flex flex-col text-ink-faded">
-                      Or alternate ability (target's choice)
-                      <select
-                        value={a.saveAbility2 ?? ''}
-                        onChange={(e) => update('actions', a.id, { saveAbility2: (e.target.value || undefined) as AbilityKey | undefined })}
-                        disabled={!a.saveAbility}
-                        className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 uppercase disabled:opacity-50"
-                      >
-                        <option value="">— none —</option>
-                        {ABILITY_KEYS.filter((k) => k !== a.saveAbility).map((k) => <option key={k} value={k}>{k}</option>)}
-                      </select>
-                    </label>
-                  </div>
-                  <label className="flex items-center gap-1.5 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={a.proficient ?? false}
-                      onChange={(e) => update('actions', a.id, { proficient: e.target.checked })}
-                      className="accent-oxblood"
-                    />
-                    Add proficiency bonus
-                  </label>
-                  <SmartTextarea
-                    value={a.description ?? ''}
-                    onValueChange={(v) => update('actions', a.id, { description: v })}
-                    placeholder="Description (use \ to reference glossary)"
-                    rows={3}
-                    className="bg-parchment-light border-ink/30"
-                  />
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -949,7 +977,7 @@ const SpellListsField = ({ value, onChange }: { value: string[]; onChange: (v: s
 };
 
 // ---------------------------------------------------------------------------
-// Classes tab
+// Classes tab — fully editable & open to homebrew
 // ---------------------------------------------------------------------------
 
 const CASTERS: CasterType[] = ['none', 'full', 'half', 'third', 'pact'];
@@ -969,22 +997,83 @@ const ClassesTab = () => {
   const removeClassFeature = useAppStore((s) => s.removeClassFeature);
 
   const [selectedId, setSelectedId] = useState<string | null>(classes[0]?.id ?? null);
-  const rawSelected = classes.find((c) => c.id === selectedId) ?? null;
-  // Defensive: older persisted classes may be missing newer fields.
-  const selected = rawSelected
-    ? {
-        ...rawSelected,
-        primaryAbility: rawSelected.primaryAbility ?? [],
-        saves: rawSelected.saves ?? [],
-        features: rawSelected.features ?? [],
-        subclasses: (rawSelected.subclasses ?? []).map((sb) => ({
-          ...sb,
-          features: sb.features ?? [],
-        })),
-        hitDie: rawSelected.hitDie ?? 8,
-        caster: rawSelected.caster ?? 'none',
+  const [resourcesOpen, setResourcesOpen] = usePersistedBool('ssw-lib-cls-resources-open', true);
+  const [expandedSubIds, setExpandedSubIds] = usePersistedSet('ssw-lib-exp-subclasses');
+
+  const toggleSubExpanded = (subId: string) => {
+    setExpandedSubIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(subId)) next.delete(subId);
+      else next.add(subId);
+      return next;
+    });
+  };
+  const rawSelected = classes.find((c) => c.id === selectedId) ?? classes[0] ?? null;
+  const selected = useMemo(
+    () =>
+      rawSelected
+        ? {
+            ...rawSelected,
+            primaryAbility: rawSelected.primaryAbility ?? [],
+            saves: rawSelected.saves ?? [],
+            resources: rawSelected.resources ?? [],
+            features: rawSelected.features ?? [],
+            subclasses: (rawSelected.subclasses ?? []).map((sb) => ({
+              ...sb,
+              features: sb.features ?? [],
+            })),
+            hitDie: rawSelected.hitDie ?? 8,
+            caster: rawSelected.caster ?? 'none',
+          }
+        : null,
+    [rawSelected],
+  );
+
+  const classResourceOptions = useMemo<ResourceOption[]>(() => {
+    if (!selected) return [];
+    const list: ResourceOption[] = [];
+    for (const r of selected.resources) {
+      if (r.name.trim()) list.push({ id: r.id, name: r.name.trim() });
+    }
+    for (const f of selected.features) {
+      if (f.usesFormula?.trim() && f.name.trim()) {
+        list.push({ id: f.id, name: f.name.trim() });
       }
-    : null;
+    }
+    return list;
+  }, [selected]);
+
+  const handleAddClassResource = () => {
+    if (!selected) return;
+    const newRes: ClassResourceDef = {
+      id: `res-${uid()}`,
+      name: 'Class Points',
+      minLevel: 1,
+      scalingMode: 'formula',
+      formula: 'LEVEL',
+      levelTiers: [
+        { level: 1, value: 2 },
+        { level: 5, value: 3 },
+        { level: 11, value: 4 },
+        { level: 17, value: 5 },
+      ],
+      reset: 'short',
+    };
+    updateClass(selected.id, { resources: [...selected.resources, newRes] });
+  };
+
+  const handleUpdateClassResource = (rid: string, patch: Partial<ClassResourceDef>) => {
+    if (!selected) return;
+    updateClass(selected.id, {
+      resources: selected.resources.map((r) => (r.id === rid ? { ...r, ...patch } : r)),
+    });
+  };
+
+  const handleRemoveClassResource = (rid: string) => {
+    if (!selected) return;
+    const next = selected.resources.filter((r) => r.id !== rid);
+    updateClass(selected.id, { resources: next.length > 0 ? next : undefined });
+  };
 
   return (
     <div className="grid gap-3 md:grid-cols-[260px,1fr]">
@@ -1004,11 +1093,14 @@ const ClassesTab = () => {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => resetClasses()}
+              onClick={() => {
+                resetClasses();
+                toast.success('Restored default classes & features');
+              }}
               className="border-ink/40 bg-parchment-light hover:bg-secondary"
-              title="Re-seed missing SRD classes"
+              title="Restore default classes & features"
             >
-              ↻
+              <RotateCcw className="h-3.5 w-3.5" />
             </Button>
           </div>
           <div className="ink-divider my-1" />
@@ -1018,12 +1110,13 @@ const ClassesTab = () => {
               onClick={() => setSelectedId(c.id)}
               className={cn(
                 'w-full rounded-sm px-2 py-1 text-left font-display text-sm transition-colors flex items-center justify-between',
-                selectedId === c.id ? 'bg-oxblood text-primary-foreground' : 'hover:bg-secondary text-ink'
+                selected?.id === c.id ? 'bg-oxblood text-primary-foreground' : 'hover:bg-secondary text-ink'
               )}
             >
               <span className="truncate">{c.name}</span>
-              <span className="text-[0.6rem] uppercase opacity-70">
-                {c.builtin ? 'SRD' : 'Custom'}
+              <span className="text-[0.6rem] uppercase opacity-70 shrink-0">
+                {(c.resources ?? []).length > 0 ? `${(c.resources ?? []).length} res · ` : ''}
+                {(c.features ?? []).length} feat.
               </span>
             </button>
           ))}
@@ -1039,23 +1132,20 @@ const ClassesTab = () => {
               <SmartInput
                 value={selected.name}
                 onValueChange={(v) => updateClass(selected.id, { name: v })}
-                disabled={selected.builtin}
                 className="font-display text-lg flex-1 min-w-40"
               />
-              {!selected.builtin && (
-                <button
-                  onClick={() => {
-                    if (confirm(`Delete class "${selected.name}"?`)) {
-                      removeClass(selected.id);
-                      setSelectedId(classes.find((c) => c.id !== selected.id)?.id ?? null);
-                    }
-                  }}
-                  className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                  aria-label="Delete class"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
-              )}
+              <button
+                onClick={() => {
+                  if (confirm(`Delete class "${selected.name}"?`)) {
+                    removeClass(selected.id);
+                    setSelectedId(classes.find((c) => c.id !== selected.id)?.id ?? null);
+                  }
+                }}
+                className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
+                aria-label="Delete class"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
             </div>
             <div className="grid gap-2 sm:grid-cols-4 text-xs">
               <label className="flex flex-col text-ink-faded">
@@ -1063,8 +1153,7 @@ const ClassesTab = () => {
                 <select
                   value={selected.hitDie}
                   onChange={(e) => updateClass(selected.id, { hitDie: parseInt(e.target.value, 10) })}
-                  disabled={selected.builtin}
-                  className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 disabled:opacity-60"
+                  className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1"
                 >
                   {HIT_DICE.map((d) => <option key={d} value={d}>d{d}</option>)}
                 </select>
@@ -1074,97 +1163,396 @@ const ClassesTab = () => {
                 <select
                   value={selected.caster}
                   onChange={(e) => updateClass(selected.id, { caster: e.target.value as CasterType })}
-                  disabled={selected.builtin}
-                  className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 disabled:opacity-60"
+                  className="mt-0.5 rounded-sm border border-ink/40 bg-parchment-light px-2 py-1"
                 >
                   {CASTERS.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
               </label>
               <label className="flex flex-col text-ink-faded">
-                Primary Ability
+                Primary Ability (e.g. str,dex)
                 <Input
                   value={selected.primaryAbility.join(',')}
-                  disabled={selected.builtin}
                   onChange={(e) => updateClass(selected.id, {
                     primaryAbility: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) as AbilityKey[],
                   })}
-                  className="mt-0.5 h-8 disabled:opacity-60"
+                  className="mt-0.5 h-8"
                 />
               </label>
               <label className="flex flex-col text-ink-faded">
-                Saves
+                Saves (e.g. str,con)
                 <Input
                   value={selected.saves.join(',')}
-                  disabled={selected.builtin}
                   onChange={(e) => updateClass(selected.id, {
                     saves: e.target.value.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean) as AbilityKey[],
                   })}
-                  className="mt-0.5 h-8 disabled:opacity-60"
+                  className="mt-0.5 h-8"
                 />
               </label>
             </div>
 
+            {/* Unique Class Resources Editor */}
+            <div className="rounded-sm border border-oxblood/30 bg-parchment-light/70 p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => setResourcesOpen((v) => !v)}
+                  className="font-display text-sm text-oxblood-deep flex items-center gap-1.5 hover:opacity-80"
+                >
+                  {resourcesOpen ? (
+                    <ChevronDown className="h-3.5 w-3.5 text-ink-faded" />
+                  ) : (
+                    <ChevronRight className="h-3.5 w-3.5 text-ink-faded" />
+                  )}
+                  <Zap className="h-3.5 w-3.5" /> Unique Class Resources ({selected.resources.length})
+                  {!resourcesOpen && selected.resources.length > 0 && (
+                    <span className="text-xs font-sans text-ink-faded font-normal ml-1">
+                      — {selected.resources.map((r) => r.name).join(', ')}
+                    </span>
+                  )}
+                </button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    handleAddClassResource();
+                    setResourcesOpen(true);
+                  }}
+                  className="h-7 px-2 text-xs border-oxblood/50 bg-parchment text-oxblood-deep hover:bg-oxblood/10"
+                >
+                  <Plus className="mr-1 h-3 w-3" /> Add Resource
+                </Button>
+              </div>
+              {resourcesOpen && (selected.resources.length === 0 ? (
+                <p className="text-xs italic text-ink-faded">
+                  No unique class resources yet (e.g. Aether Points, Grit, Rune Charges). Click + Add Resource to define one with formula or level-table scaling.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {selected.resources.map((res) => (
+                    <div
+                      key={res.id}
+                      className="rounded-sm border border-ink/25 bg-parchment p-2.5 space-y-2 text-xs"
+                    >
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <Input
+                          value={res.name}
+                          onChange={(e) => handleUpdateClassResource(res.id, { name: e.target.value })}
+                          placeholder="Resource name"
+                          className="h-8 font-display flex-1 min-w-36 bg-parchment-light"
+                        />
+                        <label className="flex items-center gap-1 text-[0.65rem] text-ink-faded">
+                          Unlock Lv
+                          <Input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={res.minLevel ?? 1}
+                            onChange={(e) =>
+                              handleUpdateClassResource(res.id, {
+                                minLevel: Math.max(1, Math.min(20, parseInt(e.target.value || '1', 10))),
+                              })
+                            }
+                            className="w-12 h-8 text-center bg-parchment-light"
+                          />
+                        </label>
+                        <select
+                          value={res.reset}
+                          onChange={(e) =>
+                            handleUpdateClassResource(res.id, { reset: e.target.value as ResetType })
+                          }
+                          className="h-8 rounded-sm border border-ink/40 bg-parchment-light px-1.5 text-xs"
+                        >
+                          <option value="short">Short Rest</option>
+                          <option value="long">Long Rest</option>
+                          <option value="dawn">Dawn</option>
+                          <option value="none">Manual</option>
+                        </select>
+                        <Input
+                          value={res.dieLabel ?? ''}
+                          onChange={(e) =>
+                            handleUpdateClassResource(res.id, { dieLabel: e.target.value || undefined })
+                          }
+                          placeholder="Tag / Die (e.g. 1d8)"
+                          className="w-28 h-8 text-xs bg-parchment-light"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveClassResource(res.id)}
+                          className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
+                          title="Delete resource"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[0.65rem] uppercase tracking-wider text-ink-faded font-semibold">
+                          Scaling:
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateClassResource(res.id, { scalingMode: 'formula' })}
+                          className={cn(
+                            'rounded-sm border px-2 py-0.5 text-xs font-display',
+                            res.scalingMode === 'formula'
+                              ? 'border-oxblood bg-oxblood text-primary-foreground font-semibold'
+                              : 'border-ink/30 bg-parchment-light text-ink-faded hover:text-ink',
+                          )}
+                        >
+                          Formula Calculation
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUpdateClassResource(res.id, {
+                              scalingMode: 'table',
+                              levelTiers:
+                                res.levelTiers && res.levelTiers.length > 0
+                                  ? res.levelTiers
+                                  : [
+                                      { level: 1, value: 2 },
+                                      { level: 5, value: 3 },
+                                      { level: 11, value: 4 },
+                                      { level: 17, value: 5 },
+                                    ],
+                            })
+                          }
+                          className={cn(
+                            'rounded-sm border px-2 py-0.5 text-xs font-display',
+                            res.scalingMode === 'table'
+                              ? 'border-oxblood bg-oxblood text-primary-foreground font-semibold'
+                              : 'border-ink/30 bg-parchment-light text-ink-faded hover:text-ink',
+                          )}
+                        >
+                          Set Points by Level
+                        </button>
+                      </div>
+
+                      {res.scalingMode === 'formula' ? (
+                        <div className="space-y-1.5">
+                          <Input
+                            value={res.formula ?? ''}
+                            onChange={(e) => handleUpdateClassResource(res.id, { formula: e.target.value })}
+                            placeholder="e.g. LEVEL, HALF_LEVEL_UP * 8, PB + CHA, LEVEL * 2"
+                            className="h-8 font-mono text-xs bg-parchment-light"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {['LEVEL', 'LEVEL * 2', 'HALF_LEVEL_UP * 8', 'PB', 'PB + CHA', 'PB + WIS', 'PB + INT'].map(
+                              (preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => handleUpdateClassResource(res.id, { formula: preset })}
+                                  className="rounded-sm border border-ink/25 bg-parchment-light px-1.5 py-0.2 font-mono text-[0.62rem] text-ink-faded hover:text-oxblood-deep hover:border-oxblood/40"
+                                >
+                                  {preset}
+                                </button>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap gap-1.5">
+                            {(res.levelTiers ?? []).map((tier, tIdx) => (
+                              <div
+                                key={tIdx}
+                                className="flex items-center gap-1 rounded-sm border border-ink/25 bg-parchment-light px-1.5 py-1"
+                              >
+                                <span className="text-[0.65rem] text-ink-faded">Lv</span>
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  max={20}
+                                  value={tier.level}
+                                  onChange={(e) => {
+                                    const nextTiers = (res.levelTiers ?? []).map((t, idx) =>
+                                      idx === tIdx
+                                        ? { ...t, level: Math.max(1, Math.min(20, parseInt(e.target.value || '1', 10))) }
+                                        : t,
+                                    );
+                                    handleUpdateClassResource(res.id, { levelTiers: nextTiers });
+                                  }}
+                                  className="w-11 h-6 px-1 text-center text-xs bg-parchment"
+                                />
+                                <span className="text-[0.65rem] text-ink-faded">→</span>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={tier.value}
+                                  onChange={(e) => {
+                                    const nextTiers = (res.levelTiers ?? []).map((t, idx) =>
+                                      idx === tIdx
+                                        ? { ...t, value: Math.max(0, parseInt(e.target.value || '0', 10)) }
+                                        : t,
+                                    );
+                                    handleUpdateClassResource(res.id, { levelTiers: nextTiers });
+                                  }}
+                                  className="w-12 h-6 px-1 text-center text-xs bg-parchment"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const nextTiers = (res.levelTiers ?? []).filter((_, idx) => idx !== tIdx);
+                                    handleUpdateClassResource(res.id, { levelTiers: nextTiers });
+                                  }}
+                                  className="text-ink-faded hover:text-oxblood-deep"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
+                            ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const tiers = res.levelTiers ?? [];
+                                const last = tiers[tiers.length - 1];
+                                const nextLvl = Math.min(20, (last?.level ?? 0) + 2);
+                                const nextVal = (last?.value ?? 0) + 1;
+                                handleUpdateClassResource(res.id, {
+                                  levelTiers: [...tiers, { level: nextLvl, value: nextVal }],
+                                });
+                              }}
+                              className="rounded-sm border border-dashed border-oxblood/50 px-2 py-1 text-[0.65rem] font-display text-oxblood-deep hover:bg-oxblood/10"
+                            >
+                              + Add Level Step
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {res.reset !== 'none' && (
+                        <Input
+                          value={res.rechargeFormula ?? ''}
+                          onChange={(e) =>
+                            handleUpdateClassResource(res.id, {
+                              rechargeFormula: e.target.value || undefined,
+                            })
+                          }
+                          placeholder="Optional partial recharge on Short Rest (blank = full on reset; e.g. 1, HALF_LEVEL)"
+                          className="h-7 font-mono text-xs bg-parchment-light"
+                        />
+                      )}
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
+
             <ClassFeaturesSection
-              title="Class Features"
+              title="Class Features (auto-granted by level)"
               features={selected.features}
+              availableResources={classResourceOptions}
               onAdd={() => addClassFeature(selected.id, null)}
               onUpdate={(fid, patch) => updateClassFeature(selected.id, null, fid, patch)}
               onRemove={(fid) => removeClassFeature(selected.id, null, fid)}
             />
 
             <div className="ink-divider my-2" />
-            <div className="flex items-center justify-between">
-              <h4 className="font-display text-base text-oxblood-deep">Subclasses</h4>
-              <Button
-                size="sm"
-                onClick={() => addSubclass(selected.id, 'New Subclass')}
-                className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
-              >
-                <Plus className="mr-1 h-3.5 w-3.5" /> Subclass
-              </Button>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h4 className="font-display text-base text-oxblood-deep">
+                Subclasses ({selected.subclasses.length})
+              </h4>
+              <div className="flex items-center gap-1.5">
+                {selected.subclasses.length > 0 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const allSubExp = selected.subclasses.every((sb) => expandedSubIds.has(sb.id));
+                      setExpandedSubIds(allSubExp ? new Set() : new Set(selected.subclasses.map((sb) => sb.id)));
+                    }}
+                    className="h-8 px-2 text-xs border-ink/40 bg-parchment-light hover:bg-secondary"
+                  >
+                    {selected.subclasses.every((sb) => expandedSubIds.has(sb.id)) ? (
+                      <><ChevronsDownUp className="mr-1 h-3 w-3" /> Minimize All</>
+                    ) : (
+                      <><ChevronsUpDown className="mr-1 h-3 w-3" /> Expand All</>
+                    )}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  onClick={() => addSubclass(selected.id, 'New Subclass')}
+                  className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
+                >
+                  <Plus className="mr-1 h-3.5 w-3.5" /> Subclass
+                </Button>
+              </div>
             </div>
             {selected.subclasses.length === 0 ? (
-              <p className="text-sm italic text-ink-faded">No subclasses yet.</p>
+              <p className="text-sm italic text-ink-faded">No subclasses yet. Add homebrew or archetype subclasses above.</p>
             ) : (
               <div className="space-y-2">
-                {selected.subclasses.map((sb) => (
-                  <div key={sb.id} className="stat-block rounded-sm p-2 space-y-2">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <SmartInput
-                        value={sb.name}
-                        onValueChange={(v) => updateSubclass(selected.id, sb.id, { name: v })}
-                        className="font-display flex-1"
-                      />
-                      <label className="flex items-center gap-1.5 text-xs text-ink-faded">
-                        Caster override
-                        <select
-                          value={sb.caster ?? ''}
-                          onChange={(e) => updateSubclass(selected.id, sb.id, { caster: (e.target.value || undefined) as CasterType | undefined })}
-                          className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 text-sm"
+                {selected.subclasses.map((sb) => {
+                  const isSubExp = expandedSubIds.has(sb.id);
+                  return (
+                    <div key={sb.id} className="stat-block rounded-sm p-2 space-y-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => toggleSubExpanded(sb.id)}
+                          className="text-ink-faded hover:text-ink shrink-0"
+                          title={isSubExp ? 'Minimize subclass' : 'Expand subclass'}
                         >
-                          <option value="">— inherit —</option>
-                          {CASTERS.map((c) => <option key={c} value={c}>{c}</option>)}
-                        </select>
-                      </label>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Delete subclass "${sb.name}"?`)) removeSubclass(selected.id, sb.id);
-                        }}
-                        className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                          {isSubExp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                        </button>
+                        {isSubExp ? (
+                          <>
+                            <SmartInput
+                              value={sb.name}
+                              onValueChange={(v) => updateSubclass(selected.id, sb.id, { name: v })}
+                              className="font-display flex-1"
+                            />
+                            <label className="flex items-center gap-1.5 text-xs text-ink-faded">
+                              Caster override
+                              <select
+                                value={sb.caster ?? ''}
+                                onChange={(e) => updateSubclass(selected.id, sb.id, { caster: (e.target.value || undefined) as CasterType | undefined })}
+                                className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1 text-sm"
+                              >
+                                <option value="">— inherit —</option>
+                                {CASTERS.map((c) => <option key={c} value={c}>{c}</option>)}
+                              </select>
+                            </label>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => toggleSubExpanded(sb.id)}
+                            className="flex-1 min-w-0 flex items-center gap-2 text-left"
+                          >
+                            <span className="font-display text-sm text-ink truncate">{sb.name}</span>
+                            <span className="text-xs text-ink-faded">
+                              ({sb.features.length} feature{sb.features.length === 1 ? '' : 's'})
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            if (confirm(`Delete subclass "${sb.name}"?`)) removeSubclass(selected.id, sb.id);
+                          }}
+                          className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      {isSubExp && (
+                        <ClassFeaturesSection
+                          title="Subclass Features"
+                          compact
+                          features={sb.features}
+                          availableResources={classResourceOptions}
+                          onAdd={() => addClassFeature(selected.id, sb.id)}
+                          onUpdate={(fid, patch) => updateClassFeature(selected.id, sb.id, fid, patch)}
+                          onRemove={(fid) => removeClassFeature(selected.id, sb.id, fid)}
+                        />
+                      )}
                     </div>
-                    <ClassFeaturesSection
-                      title="Subclass Features"
-                      compact
-                      features={sb.features}
-                      onAdd={() => addClassFeature(selected.id, sb.id)}
-                      onUpdate={(fid, patch) => updateClassFeature(selected.id, sb.id, fid, patch)}
-                      onRemove={(fid) => removeClassFeature(selected.id, sb.id, fid)}
-                    />
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>
@@ -1175,69 +1563,385 @@ const ClassesTab = () => {
 };
 
 const ClassFeaturesSection = ({
-  title, features, onAdd, onUpdate, onRemove, compact,
+  title, features, availableResources, onAdd, onUpdate, onRemove, compact,
 }: {
   title: string;
   features: CharacterFeature[];
+  availableResources?: ResourceOption[];
   onAdd: () => void;
   onUpdate: (fid: string, patch: Partial<CharacterFeature>) => void;
   onRemove: (fid: string) => void;
   compact?: boolean;
 }) => {
+  const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-class-features');
   const sorted = useMemo(
     () => [...features].sort((a, b) => (a.level ?? 1) - (b.level ?? 1) || a.name.localeCompare(b.name)),
-    [features]
+    [features],
   );
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allExpanded = sorted.length > 0 && sorted.every((f) => expandedIds.has(f.id));
+
   return (
     <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <h4 className={cn('font-display text-oxblood-deep', compact ? 'text-sm' : 'text-base')}>{title}</h4>
-        <Button size="sm" onClick={onAdd} variant="outline" className="border-ink/40 bg-parchment-light hover:bg-secondary">
-          <Plus className="mr-1 h-3.5 w-3.5" /> Feature
-        </Button>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h4 className={cn('font-display text-oxblood-deep', compact ? 'text-sm' : 'text-base')}>
+          {title} ({sorted.length})
+        </h4>
+        <div className="flex items-center gap-1.5">
+          {sorted.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setExpandedIds(allExpanded ? new Set() : new Set(sorted.map((f) => f.id)))
+              }
+              className="h-8 px-2 text-xs border-ink/40 bg-parchment-light hover:bg-secondary"
+            >
+              {allExpanded ? (
+                <><ChevronsDownUp className="mr-1 h-3 w-3" /> Minimize All</>
+              ) : (
+                <><ChevronsUpDown className="mr-1 h-3 w-3" /> Expand All</>
+              )}
+            </Button>
+          )}
+          <Button size="sm" onClick={onAdd} variant="outline" className="border-ink/40 bg-parchment-light hover:bg-secondary">
+            <Plus className="mr-1 h-3.5 w-3.5" /> Feature
+          </Button>
+        </div>
       </div>
       {sorted.length === 0 ? (
         <p className="text-xs italic text-ink-faded">No features yet.</p>
       ) : (
         <div className="space-y-1.5">
-          {sorted.map((f) => (
-            <div key={f.id} className="rounded-sm border border-ink/20 bg-parchment-light p-2 space-y-1.5">
-              <div className="flex items-center gap-2">
-                <Input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={f.level ?? 1}
-                  onChange={(e) => onUpdate(f.id, { level: Math.max(1, Math.min(20, parseInt(e.target.value || '1', 10))) })}
-                  className="w-14 h-8 text-center"
-                  title="Level gained"
-                />
-                <SmartInput
-                  value={f.name}
-                  onValueChange={(v) => onUpdate(f.id, { name: v })}
-                  className="font-display flex-1"
-                />
-                <button
-                  onClick={() => onRemove(f.id)}
-                  className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                  aria-label="Delete feature"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
+          {sorted.map((f) => {
+            const isExp = expandedIds.has(f.id);
+            const grantCount = (f.grants ?? []).length;
+            const optCount = (f.options ?? []).length;
+            return (
+              <div key={f.id} className="rounded-sm border border-ink/20 bg-parchment-light p-2 space-y-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(f.id)}
+                    className="text-ink-faded hover:text-ink shrink-0"
+                    title={isExp ? 'Minimize feature' : 'Expand feature'}
+                  >
+                    {isExp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  </button>
+                  {isExp ? (
+                    <>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={20}
+                        value={f.level ?? 1}
+                        onChange={(e) => onUpdate(f.id, { level: Math.max(1, Math.min(20, parseInt(e.target.value || '1', 10))) })}
+                        className="w-14 h-8 text-center"
+                        title="Level gained"
+                      />
+                      <SmartInput
+                        value={f.name}
+                        onValueChange={(v) => onUpdate(f.id, { name: v })}
+                        className="font-display flex-1 min-w-36"
+                      />
+                      <Input
+                        value={f.usesFormula ?? ''}
+                        onChange={(e) => onUpdate(f.id, { usesFormula: e.target.value || undefined })}
+                        placeholder="Uses (2, PB, CHA)"
+                        className="w-28 h-8 font-mono text-xs"
+                      />
+                      <select
+                        value={f.reset ?? 'none'}
+                        onChange={(e) => onUpdate(f.id, { reset: e.target.value as ResetType })}
+                        className="h-8 rounded-sm border border-ink/40 bg-parchment-light px-1.5 text-xs"
+                      >
+                        {RESETS.map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(f.id)}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left flex-wrap"
+                    >
+                      <span className="rounded-sm bg-oxblood/10 border border-oxblood/30 px-1.5 py-0.2 font-mono text-[0.65rem] text-oxblood-deep font-semibold shrink-0">
+                        Lv {f.level ?? 1}
+                      </span>
+                      <span className="font-display text-sm text-ink truncate">{f.name}</span>
+                      {f.usesFormula && (
+                        <span className="text-[0.65rem] font-mono text-ink-faded">
+                          {f.usesFormula}/{f.reset ?? 'none'}
+                        </span>
+                      )}
+                      {(grantCount > 0 || optCount > 0) && (
+                        <span className="text-[0.65rem] text-oxblood-deep">
+                          {[
+                            grantCount > 0 ? `${grantCount} grant${grantCount === 1 ? '' : 's'}` : '',
+                            optCount > 0 ? `${optCount} option${optCount === 1 ? '' : 's'}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onRemove(f.id)}
+                    className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                    aria-label="Delete feature"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {isExp && (
+                  <>
+                    {f.reset && f.reset !== 'none' && (
+                      <Input
+                        value={f.rechargeFormula ?? ''}
+                        onChange={(e) => onUpdate(f.id, { rechargeFormula: e.target.value || undefined })}
+                        placeholder="Recharge on rest (blank = all; e.g. 1, 1d4)"
+                        className="h-7 font-mono text-xs"
+                      />
+                    )}
+                    <SmartTextarea
+                      value={f.description}
+                      onValueChange={(v) => onUpdate(f.id, { description: v })}
+                      placeholder="Description"
+                      rows={2}
+                      className="bg-parchment text-sm border-ink/30"
+                    />
+                    {((availableResources && availableResources.length > 0) || f.resourceCost) && (
+                      <ResourceCostPicker
+                        value={f.resourceCost}
+                        onChange={(resourceCost) => onUpdate(f.id, { resourceCost })}
+                        resources={availableResources ?? []}
+                        label="Consumes Resource"
+                      />
+                    )}
+                    <GrantsEditor
+                      grants={f.grants}
+                      onChange={(grants) => onUpdate(f.id, { grants })}
+                      availableResources={availableResources}
+                    />
+                    <FeatureOptionsEditor
+                      feature={f}
+                      availableResources={availableResources}
+                      onUpdate={(patch) => onUpdate(f.id, patch)}
+                    />
+                  </>
+                )}
               </div>
-              <SmartTextarea
-                value={f.description}
-                onValueChange={(v) => onUpdate(f.id, { description: v })}
-                placeholder="Description"
-                rows={2}
-                className="bg-parchment text-sm border-ink/30"
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const FeatureOptionsEditor = ({
+  feature: f,
+  availableResources,
+  onUpdate,
+}: {
+  feature: CharacterFeature;
+  availableResources?: ResourceOption[];
+  onUpdate: (patch: Partial<CharacterFeature>) => void;
+}) => {
+  const options = f.options ?? [];
+  const [open, setOpen] = usePersistedBool(`ssw-lib-exp-feat-opt-sec:${f.id}`, false);
+  const [expandedOptIds, setExpandedOptIds] = usePersistedSet('ssw-lib-exp-feat-opts');
+
+  const toggleOpt = (optId: string) => {
+    setExpandedOptIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(optId)) next.delete(optId);
+      else next.add(optId);
+      return next;
+    });
+  };
+
+  const addOption = () => {
+    const newOpt: FeatureOption = {
+      id: `opt-${uid()}`,
+      name: 'New Option',
+      description: '',
+    };
+    onUpdate({ options: [...options, newOpt] });
+    setOpen(true);
+    setExpandedOptIds((prev) => new Set(prev).add(newOpt.id));
+  };
+
+  const updateOption = (optId: string, patch: Partial<FeatureOption>) => {
+    onUpdate({
+      options: options.map((o) => (o.id === optId ? { ...o, ...patch } : o)),
+    });
+  };
+
+  const removeOption = (optId: string) => {
+    const next = options.filter((o) => o.id !== optId);
+    onUpdate({ options: next.length > 0 ? next : undefined });
+  };
+
+  const totalActionGrants = options.reduce(
+    (sum, o) => sum + (o.grants ?? []).filter((g) => g.kind === 'inline-action').length,
+    0,
+  );
+
+  return (
+    <div className="rounded-sm border border-ink/20 bg-parchment/70 p-2 space-y-1.5">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="flex items-center gap-1 text-xs font-display text-oxblood-deep hover:opacity-80"
+        >
+          {open ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+          <span>Selectable Options ({options.length})</span>
+          {totalActionGrants > 0 && (
+            <span className="rounded-sm bg-oxblood/10 border border-oxblood/30 px-1.5 py-0.2 text-[0.62rem] font-sans text-oxblood-deep">
+              {totalActionGrants} action{totalActionGrants === 1 ? '' : 's'}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={addOption}
+          className="inline-flex items-center gap-1 rounded-sm border border-ink/30 bg-parchment-light px-1.5 py-0.5 text-[0.68rem] font-display text-ink hover:bg-secondary"
+        >
+          <Plus className="h-3 w-3" /> Add Option
+        </button>
+      </div>
+
+      {open && (
+        <div className="space-y-2 pt-1 border-t border-ink/15">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Input
+              value={f.optionPrompt ?? ''}
+              onChange={(e) => onUpdate({ optionPrompt: e.target.value || undefined })}
+              placeholder="Choice prompt (e.g. Choose up to 5 tricks)"
+              className="h-7 flex-1 min-w-44 text-xs bg-parchment-light"
+            />
+            <label className="flex items-center gap-1 text-[0.7rem] text-ink-faded">
+              Picks:
+              <Input
+                type="number"
+                min={1}
+                value={f.optionChoicesCount ?? 1}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value, 10);
+                  onUpdate({ optionChoicesCount: Number.isNaN(n) ? 1 : Math.max(1, n) });
+                }}
+                className="h-7 w-14 text-center text-xs bg-parchment-light"
               />
-              <GrantsEditor
-                grants={f.grants}
-                onChange={(grants) => onUpdate(f.id, { grants })}
-              />
+            </label>
+            {f.optionChoicesByLevel && f.optionChoicesByLevel.length > 0 && (
+              <span className="text-[0.65rem] font-mono text-ink-faded">
+                By level: {f.optionChoicesByLevel.map((t) => `Lv${t.level}→${t.count}`).join(', ')}
+              </span>
+            )}
+          </div>
+
+          {options.length === 0 ? (
+            <p className="text-xs italic text-ink-faded">No options yet.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {options.map((opt) => {
+                const isExp = expandedOptIds.has(opt.id);
+                const grantCount = (opt.grants ?? []).length;
+                const actionNames = (opt.grants ?? [])
+                  .filter((g) => g.kind === 'inline-action')
+                  .map((g) => g.action.name);
+
+                return (
+                  <div key={opt.id} className="rounded-sm border border-ink/20 bg-parchment-light p-1.5 space-y-1.5">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => toggleOpt(opt.id)}
+                        className="text-ink-faded hover:text-ink shrink-0"
+                        title={isExp ? 'Collapse option' : 'Expand option & its granted actions'}
+                      >
+                        {isExp ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleOpt(opt.id)}
+                        className="flex-1 min-w-0 flex items-center gap-1.5 text-left flex-wrap"
+                      >
+                        <span className="font-display text-xs text-ink font-semibold truncate">{opt.name}</span>
+                        {opt.level && (
+                          <span className="text-[0.6rem] text-ink-faded">Lv {opt.level}</span>
+                        )}
+                        {actionNames.length > 0 ? (
+                          <span className="text-[0.62rem] text-oxblood-deep truncate">
+                            → {actionNames.join(', ')}
+                          </span>
+                        ) : grantCount > 0 ? (
+                          <span className="text-[0.62rem] text-ink-faded">({grantCount} grants)</span>
+                        ) : null}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeOption(opt.id)}
+                        className="rounded p-0.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                        title="Delete option"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+
+                    {isExp && (
+                      <div className="space-y-1.5 pl-4 pt-1 border-t border-ink/15">
+                        <div className="flex items-center gap-1.5">
+                          <SmartInput
+                            value={opt.name}
+                            onValueChange={(v) => updateOption(opt.id, { name: v })}
+                            className="h-7 flex-1 text-xs font-display bg-parchment"
+                            placeholder="Option name"
+                          />
+                          <Input
+                            type="number"
+                            min={1}
+                            max={20}
+                            value={opt.level ?? ''}
+                            onChange={(e) =>
+                              updateOption(opt.id, {
+                                level: e.target.value ? Math.max(1, Math.min(20, parseInt(e.target.value, 10))) : undefined,
+                              })
+                            }
+                            placeholder="Lv"
+                            className="h-7 w-14 text-center text-xs bg-parchment"
+                            title="Optional min level"
+                          />
+                        </div>
+                        <SmartTextarea
+                          value={opt.description}
+                          onValueChange={(v) => updateOption(opt.id, { description: v })}
+                          rows={2}
+                          placeholder="Option description"
+                          className="text-xs bg-parchment border-ink/30"
+                        />
+                        <GrantsEditor
+                          grants={opt.grants}
+                          onChange={(grants) => updateOption(opt.id, { grants })}
+                          availableResources={availableResources}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
-          ))}
+          )}
         </div>
       )}
     </div>
@@ -1255,8 +1959,9 @@ const FeatureCollectionTab = <T extends SpeciesEntry | BackgroundEntry>({
   const add = useAppStore((s) => s.addLibraryEntry);
   const update = useAppStore((s) => s.updateLibraryEntry);
   const remove = useAppStore((s) => s.removeLibraryEntry);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
   const [q, setQ] = useState('');
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = usePersistedNullableString(`ssw-lib-open-${category}`);
 
   const filtered = useMemo(
     () => list.filter((e) => !q || e.name.toLowerCase().includes(q.toLowerCase())),
@@ -1268,7 +1973,7 @@ const FeatureCollectionTab = <T extends SpeciesEntry | BackgroundEntry>({
     if (!entry) return;
     const f: CharacterFeature = {
       id: uid(),
-      name: 'New Feature',
+      name: 'New Trait',
       source: category === 'species' ? 'species' : 'background',
       sourceLabel: entry.name,
       description: '',
@@ -1294,14 +1999,27 @@ const FeatureCollectionTab = <T extends SpeciesEntry | BackgroundEntry>({
       <div className="flex flex-wrap items-center gap-2">
         <SearchBar value={q} onChange={setQ} placeholder={placeholder} />
         <Button
-          onClick={() => add(category, { name: `New ${label}`, description: '', features: [] } as any)}
+          onClick={() => {
+            const id = add(category, { name: `New ${label}`, description: '', features: [] } as any);
+            setOpenId(id);
+          }}
           className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
         >
           <Plus className="mr-1.5 h-4 w-4" /> Add {label}
         </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            resetCategory(category);
+            toast.success(`Restored default ${category}`);
+          }}
+          className="border-ink/40 bg-parchment-light hover:bg-secondary"
+        >
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Defaults
+        </Button>
       </div>
       {filtered.length === 0 ? (
-        <EmptyState message={`No ${label.toLowerCase()} yet.`} />
+        <EmptyState message={`No ${label.toLowerCase()} match.`} />
       ) : (
         <div className="space-y-2">
           {filtered.map((e) => {
@@ -1316,7 +2034,7 @@ const FeatureCollectionTab = <T extends SpeciesEntry | BackgroundEntry>({
                     >
                       {e.name}
                       <span className="text-xs italic text-ink-faded ml-2">
-                        {(e.features ?? []).length} feature{(e.features ?? []).length === 1 ? '' : 's'}
+                        {(e.features ?? []).length} trait{(e.features ?? []).length === 1 ? '' : 's'}
                       </span>
                     </button>
                     <button
@@ -1327,6 +2045,71 @@ const FeatureCollectionTab = <T extends SpeciesEntry | BackgroundEntry>({
                       <Trash2 className="h-4 w-4" />
                     </button>
                   </div>
+                  {!open && (
+                    <div className="space-y-1.5">
+                      {category === 'species' && (() => {
+                        const sp = e as SpeciesEntry;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            <span className="rounded-sm border border-ink/25 bg-parchment-light px-1.5 py-0.5 font-display text-[0.65rem] text-ink">
+                              Type: {sp.creatureType ?? 'Humanoid'}
+                            </span>
+                            <span className="rounded-sm border border-royal/35 bg-royal/10 px-1.5 py-0.5 font-display text-[0.65rem] text-royal">
+                              Size: {sp.size ?? 'Medium'}
+                            </span>
+                            <span className="rounded-sm border border-forest/40 bg-forest/10 px-1.5 py-0.5 font-display text-[0.65rem] font-semibold text-forest">
+                              Speed: {sp.speed ?? 30} ft
+                            </span>
+                            {sp.darkvision && (
+                              <span className="rounded-sm border border-oxblood/35 bg-oxblood/10 px-1.5 py-0.5 font-display text-[0.65rem] text-oxblood-deep">
+                                Darkvision: {sp.darkvision} ft
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {category === 'backgrounds' && (() => {
+                        const bg = e as BackgroundEntry;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                            {bg.abilities && bg.abilities.length > 0 && (
+                              <span className="rounded-sm border border-forest/40 bg-forest/10 px-1.5 py-0.5 font-display text-[0.65rem] font-semibold text-forest">
+                                Stats: {bg.abilities.map((a) => ABILITY_NAMES[a]).join(', ')}
+                              </span>
+                            )}
+                            {bg.featName && (
+                              <span className="rounded-sm border border-oxblood/35 bg-oxblood/10 px-1.5 py-0.5 font-display text-[0.65rem] font-semibold text-oxblood-deep">
+                                Feat: {bg.featName}
+                              </span>
+                            )}
+                            {bg.skills && bg.skills.length > 0 && (
+                              <span className="rounded-sm border border-ink/25 bg-parchment-light px-1.5 py-0.5 font-display text-[0.65rem] text-ink">
+                                Skills: {bg.skills.map((s) => SKILLS.find((sk) => sk.id === s)?.name ?? s).join(', ')}
+                              </span>
+                            )}
+                            {bg.toolProficiency && (
+                              <span className="rounded-sm border border-royal/35 bg-royal/10 px-1.5 py-0.5 font-display text-[0.65rem] text-royal">
+                                Tool: {bg.toolProficiency}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
+                      {e.description && (
+                        <p className="text-xs text-ink-faded">{e.description}</p>
+                      )}
+                      {category === 'backgrounds' && (() => {
+                        const bg = e as BackgroundEntry;
+                        if (!bg.equipmentOptionA && !bg.equipmentOptionB) return null;
+                        return (
+                          <div className="text-[0.7rem] text-ink-faded">
+                            <strong className="text-ink font-display">Equipment:</strong>{' '}
+                            {bg.equipmentOptionA?.label}; or {bg.equipmentOptionB?.label ?? '(B) 50 GP'}
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  )}
                   {open && (
                     <div className="space-y-2 pt-1">
                       <SmartInput
@@ -1369,8 +2152,6 @@ const BackgroundsTab = () => (
   <FeatureCollectionTab<BackgroundEntry> category="backgrounds" label="Background" placeholder="Search backgrounds..." />
 );
 
-// Lightweight feature editor (name + description + uses + grants) reused for
-// species & backgrounds. Mirrors the ClassFeaturesSection but without a level.
 const FeatureListEditor = ({
   features, onAdd, onUpdate, onRemove, showLevel,
 }: {
@@ -1379,85 +2160,155 @@ const FeatureListEditor = ({
   onUpdate: (fid: string, patch: Partial<CharacterFeature>) => void;
   onRemove: (fid: string) => void;
   showLevel?: boolean;
-}) => (
-  <div className="space-y-2">
-    <div className="flex items-center justify-between">
-      <h4 className="font-display text-sm text-oxblood-deep">Features</h4>
-      <Button size="sm" onClick={onAdd} variant="outline" className="border-ink/40 bg-parchment-light hover:bg-secondary">
-        <Plus className="mr-1 h-3.5 w-3.5" /> Feature
-      </Button>
-    </div>
-    {features.length === 0 ? (
-      <p className="text-xs italic text-ink-faded">No features yet.</p>
-    ) : (
-      <div className="space-y-1.5">
-        {features.map((f) => (
-          <div key={f.id} className="rounded-sm border border-ink/20 bg-parchment-light p-2 space-y-1.5">
-            <div className="flex items-center gap-2">
-              <SmartInput
-                value={f.name}
-                onValueChange={(v) => onUpdate(f.id, { name: v })}
-                className="font-display flex-1"
-              />
-              {showLevel && (
-                <Input
-                  type="number"
-                  min={1}
-                  max={20}
-                  value={f.level ?? 1}
-                  onChange={(e) => onUpdate(f.id, { level: Math.max(1, Math.min(20, parseInt(e.target.value) || 1)) })}
-                  title="Unlocks at level"
-                  className="w-14 h-8 text-xs"
-                />
+}) => {
+  const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-traits');
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allExpanded = features.length > 0 && features.every((f) => expandedIds.has(f.id));
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <h4 className="font-display text-sm text-oxblood-deep">Traits &amp; Features ({features.length})</h4>
+        <div className="flex items-center gap-1.5">
+          {features.length > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                setExpandedIds(allExpanded ? new Set() : new Set(features.map((f) => f.id)))
+              }
+              className="h-8 px-2 text-xs border-ink/40 bg-parchment-light hover:bg-secondary"
+            >
+              {allExpanded ? (
+                <><ChevronsDownUp className="mr-1 h-3 w-3" /> Minimize All</>
+              ) : (
+                <><ChevronsUpDown className="mr-1 h-3 w-3" /> Expand All</>
               )}
-              <Input
-                value={f.usesFormula ?? ''}
-                onChange={(e) => onUpdate(f.id, { usesFormula: e.target.value || undefined })}
-                placeholder="Uses (3, PB)"
-                className="w-28 h-8 font-mono text-xs"
-              />
-              <select
-                value={f.reset ?? 'none'}
-                onChange={(e) => onUpdate(f.id, { reset: e.target.value as ResetType })}
-                className="h-8 rounded-sm border border-ink/40 bg-parchment-light px-1.5 text-xs"
-              >
-                {RESETS.map((r) => <option key={r} value={r}>{r}</option>)}
-              </select>
-              <button
-                onClick={() => onRemove(f.id)}
-                className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                aria-label="Delete feature"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <SmartTextarea
-              value={f.description}
-              onValueChange={(v) => onUpdate(f.id, { description: v })}
-              placeholder="Description"
-              rows={2}
-              className="bg-parchment text-sm border-ink/30"
-            />
-            <GrantsEditor
-              grants={f.grants}
-              onChange={(grants) => onUpdate(f.id, { grants })}
-            />
-          </div>
-        ))}
+            </Button>
+          )}
+          <Button size="sm" onClick={onAdd} variant="outline" className="border-ink/40 bg-parchment-light hover:bg-secondary">
+            <Plus className="mr-1 h-3.5 w-3.5" /> Trait
+          </Button>
+        </div>
       </div>
-    )}
-  </div>
-);
+      {features.length === 0 ? (
+        <p className="text-xs italic text-ink-faded">No traits yet.</p>
+      ) : (
+        <div className="space-y-1.5">
+          {features.map((f) => {
+            const isExp = expandedIds.has(f.id);
+            return (
+              <div key={f.id} className="rounded-sm border border-ink/20 bg-parchment-light p-2 space-y-1.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(f.id)}
+                    className="text-ink-faded hover:text-ink shrink-0"
+                    title={isExp ? 'Minimize trait' : 'Expand trait'}
+                  >
+                    {isExp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                  </button>
+                  {isExp ? (
+                    <>
+                      <SmartInput
+                        value={f.name}
+                        onValueChange={(v) => onUpdate(f.id, { name: v })}
+                        className="font-display flex-1"
+                      />
+                      {showLevel && (
+                        <Input
+                          type="number"
+                          min={1}
+                          max={20}
+                          value={f.level ?? 1}
+                          onChange={(e) => onUpdate(f.id, { level: Math.max(1, Math.min(20, parseInt(e.target.value) || 1)) })}
+                          title="Unlocks at level"
+                          className="w-14 h-8 text-xs"
+                        />
+                      )}
+                      <Input
+                        value={f.usesFormula ?? ''}
+                        onChange={(e) => onUpdate(f.id, { usesFormula: e.target.value || undefined })}
+                        placeholder="Uses (3, PB)"
+                        className="w-28 h-8 font-mono text-xs"
+                      />
+                      <select
+                        value={f.reset ?? 'none'}
+                        onChange={(e) => onUpdate(f.id, { reset: e.target.value as ResetType })}
+                        className="h-8 rounded-sm border border-ink/40 bg-parchment-light px-1.5 text-xs"
+                      >
+                        {RESETS.map((r) => <option key={r} value={r}>{r}</option>)}
+                      </select>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(f.id)}
+                      className="flex-1 min-w-0 flex items-center gap-2 text-left flex-wrap"
+                    >
+                      {showLevel && (
+                        <span className="rounded-sm bg-oxblood/10 border border-oxblood/30 px-1.5 py-0.2 font-mono text-[0.65rem] text-oxblood-deep font-semibold shrink-0">
+                          Lv {f.level ?? 1}
+                        </span>
+                      )}
+                      <span className="font-display text-sm text-ink truncate">{f.name}</span>
+                      {f.usesFormula && (
+                        <span className="text-[0.65rem] font-mono text-ink-faded">
+                          {f.usesFormula}/{f.reset ?? 'none'}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onRemove(f.id)}
+                    className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                    aria-label="Delete feature"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                {isExp && (
+                  <>
+                    <SmartTextarea
+                      value={f.description}
+                      onValueChange={(v) => onUpdate(f.id, { description: v })}
+                      placeholder="Description"
+                      rows={2}
+                      className="bg-parchment text-sm border-ink/30"
+                    />
+                    <GrantsEditor
+                      grants={f.grants}
+                      onChange={(grants) => onUpdate(f.id, { grants })}
+                    />
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
 
 // ---------------------------------------------------------------------------
 // Basic Actions tab — the pool drawn into the Action Economy view
 // ---------------------------------------------------------------------------
 
-const BASIC_SLOTS: BasicActionEntry['slot'][] = ['action', 'bonus', 'reaction'];
+const BASIC_SLOTS: BasicActionEntry['slot'][] = ['action', 'bonus', 'reaction', 'free'];
 const BASIC_SLOT_LABEL: Record<BasicActionEntry['slot'], string> = {
   action: 'Action',
   bonus: 'Bonus Action',
   reaction: 'Reaction',
+  free: 'Free Action',
 };
 
 const BasicActionsTab = () => {
@@ -1465,78 +2316,148 @@ const BasicActionsTab = () => {
   const add = useAppStore((s) => s.addLibraryEntry);
   const update = useAppStore((s) => s.updateLibraryEntry);
   const remove = useAppStore((s) => s.removeLibraryEntry);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
   const [q, setQ] = useState('');
+  const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-basic-actions');
 
   const filtered = useMemo(
     () => list.filter((a) => !q || a.name.toLowerCase().includes(q.toLowerCase())),
     [list, q],
   );
 
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const allExpanded = filtered.length > 0 && filtered.every((a) => expandedIds.has(a.id));
+
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
         <SearchBar value={q} onChange={setQ} placeholder="Search basic actions..." />
         <Button
-          onClick={() =>
-            add('basicActions', {
+          onClick={() => {
+            const id = add('basicActions', {
               name: 'New Basic Action',
               slot: 'action',
               description: '',
-            } as Omit<BasicActionEntry, 'id'>)
-          }
+            } as Omit<BasicActionEntry, 'id'>);
+            setExpandedIds((prev) => new Set(prev).add(id));
+          }}
           className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
         >
           <Plus className="mr-1.5 h-4 w-4" /> Add Basic Action
         </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            setExpandedIds(allExpanded ? new Set() : new Set(filtered.map((a) => a.id)))
+          }
+          disabled={filtered.length === 0}
+          className="h-9 border-ink/40 bg-parchment-light hover:bg-secondary text-xs"
+        >
+          {allExpanded ? (
+            <><ChevronsDownUp className="mr-1 h-3.5 w-3.5" /> Minimize All</>
+          ) : (
+            <><ChevronsUpDown className="mr-1 h-3.5 w-3.5" /> Expand All</>
+          )}
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            resetCategory('basicActions');
+            toast.success('Restored default basic actions');
+          }}
+          className="border-ink/40 bg-parchment-light hover:bg-secondary"
+        >
+          <RotateCcw className="mr-1.5 h-3.5 w-3.5" /> Restore Defaults
+        </Button>
       </div>
       <p className="text-xs italic text-ink-faded">
-        Generic actions available to every character (Dash, Dodge, Influence, Opportunity Attack, etc.).
-        These populate the Basic source in the Action Economy view.
+        Universal combat &amp; exploration actions available to every character (Attack, Unarmed Strike, Dash, Dodge, Influence, Opportunity Attack, etc.).
       </p>
       {filtered.length === 0 ? (
         <EmptyState message="No basic actions defined." />
       ) : (
-        <div className="space-y-2">
-          {filtered.map((a) => (
-            <div key={a.id} className="parchment-panel rounded-md p-3">
-              <div className="relative z-10 space-y-2">
-                <div className="flex items-center gap-2">
-                  <SmartInput
-                    value={a.name}
-                    onValueChange={(v) => update('basicActions', a.id, { name: v })}
-                    className="font-display flex-1"
-                  />
-                  <select
-                    value={a.slot}
-                    onChange={(e) => update('basicActions', a.id, { slot: e.target.value as BasicActionEntry['slot'] })}
-                    className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm"
-                  >
-                    {BASIC_SLOTS.map((s) => <option key={s} value={s}>{BASIC_SLOT_LABEL[s]}</option>)}
-                  </select>
-                  <button
-                    onClick={() => remove('basicActions', a.id)}
-                    className="rounded p-1.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10"
-                    aria-label="Delete"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+        <div className="space-y-1.5">
+          {filtered.map((a) => {
+            const isExp = expandedIds.has(a.id);
+            return (
+              <div key={a.id} className="parchment-panel rounded-md p-2.5">
+                <div className="relative z-10 space-y-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(a.id)}
+                      className="text-ink-faded hover:text-ink shrink-0"
+                      title={isExp ? 'Minimize action' : 'Expand action'}
+                    >
+                      {isExp ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                    </button>
+                    {isExp ? (
+                      <>
+                        <SmartInput
+                          value={a.name}
+                          onValueChange={(v) => update('basicActions', a.id, { name: v })}
+                          className="font-display flex-1"
+                        />
+                        <select
+                          value={a.slot}
+                          onChange={(e) => update('basicActions', a.id, { slot: e.target.value as BasicActionEntry['slot'] })}
+                          className="rounded-sm border border-ink/40 bg-parchment-light px-2 py-1.5 text-sm"
+                        >
+                          {BASIC_SLOTS.map((s) => <option key={s} value={s}>{BASIC_SLOT_LABEL[s]}</option>)}
+                        </select>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => toggleExpanded(a.id)}
+                        className="flex-1 min-w-0 flex items-center gap-2 text-left flex-wrap"
+                      >
+                        <span className="font-display text-sm text-ink truncate">{a.name}</span>
+                        <span className="rounded-sm border border-ink/25 bg-parchment px-1.5 py-0.2 text-[0.62rem] uppercase text-ink-faded">
+                          {BASIC_SLOT_LABEL[a.slot]}
+                        </span>
+                        {a.meta && (
+                          <span className="text-[0.65rem] italic text-ink-faded truncate">{a.meta}</span>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      onClick={() => remove('basicActions', a.id)}
+                      className="rounded p-1 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 shrink-0"
+                      aria-label="Delete"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {isExp && (
+                    <>
+                      <Input
+                        value={a.meta ?? ''}
+                        onChange={(e) => update('basicActions', a.id, { meta: e.target.value || undefined })}
+                        placeholder="Meta tag (e.g. Social, Melee · 5 ft)"
+                        className="text-xs"
+                      />
+                      <SmartTextarea
+                        value={a.description}
+                        onValueChange={(v) => update('basicActions', a.id, { description: v })}
+                        placeholder="Description"
+                        rows={3}
+                        className="bg-parchment-light border-ink/30"
+                      />
+                    </>
+                  )}
                 </div>
-                <Input
-                  value={a.meta ?? ''}
-                  onChange={(e) => update('basicActions', a.id, { meta: e.target.value || undefined })}
-                  placeholder="Meta tag (e.g. Social, Melee · 5 ft)"
-                  className="text-xs"
-                />
-                <SmartTextarea
-                  value={a.description}
-                  onValueChange={(v) => update('basicActions', a.id, { description: v })}
-                  placeholder="Description"
-                  rows={3}
-                  className="bg-parchment-light border-ink/30"
-                />
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

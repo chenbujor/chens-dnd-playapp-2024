@@ -35,8 +35,7 @@ const EditButton: React.FC<EditButtonProps> = ({ editing, onClick }) => (
 // Plain textarea variant
 // ---------------------------------------------------------------------------
 
-export interface LockableTextareaProps
-  extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {}
+export type LockableTextareaProps = React.TextareaHTMLAttributes<HTMLTextAreaElement>;
 
 export const LockableTextarea = React.forwardRef<HTMLTextAreaElement, LockableTextareaProps>(
   ({ className, onBlur, readOnly, ...rest }, _ref) => {

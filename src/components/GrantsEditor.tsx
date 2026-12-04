@@ -8,6 +8,7 @@ import { Plus, Trash2, Wand2, Swords, Sparkles, Zap, HelpCircle } from 'lucide-r
 import { ABILITY_KEYS, SPELL_SCHOOLS, type Grant, type GrantUses, type AbilityKey, type ScalarBonusKey, type BonusTarget, type LibraryAction, type ActionTime, type ResetType, type SpellSchool, type SpellChoiceConstraints } from '@/lib/types';
 import { useState } from 'react';
 import { SKILLS } from '@/lib/rules';
+import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCostPicker';
 
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
@@ -26,9 +27,10 @@ const SCALARS: { key: ScalarBonusKey; label: string }[] = [
 interface Props {
   grants: Grant[] | undefined;
   onChange: (next: Grant[]) => void;
+  availableResources?: ResourceOption[];
 }
 
-export const GrantsEditor = ({ grants, onChange }: Props) => {
+export const GrantsEditor = ({ grants, onChange, availableResources }: Props) => {
   const librarySpells = useAppStore((s) => s.library.spells);
   const list = grants ?? [];
 
@@ -54,6 +56,21 @@ export const GrantsEditor = ({ grants, onChange }: Props) => {
     ]);
   const addBonus = () =>
     onChange([...list, { id: uid(), kind: 'bonus', target: { type: 'scalar', key: 'ac' }, value: 1 }]);
+  const addAbilityChoice = () =>
+    onChange([
+      ...list,
+      { id: uid(), kind: 'ability-choice', options: [...ABILITY_KEYS], value: 1 },
+    ]);
+  const addSkillProficiency = () =>
+    onChange([
+      ...list,
+      { id: uid(), kind: 'skill-proficiency', tier: 'prof', skillId: 'perception' },
+    ]);
+  const addDiceUpgrade = () =>
+    onChange([
+      ...list,
+      { id: uid(), kind: 'custom-dice-upgrade', diceName: '', mode: 'step-size', amount: 1 },
+    ]);
 
   return (
     <div className="space-y-2 rounded-sm border border-ink/20 bg-parchment-light/50 p-2">
@@ -71,8 +88,17 @@ export const GrantsEditor = ({ grants, onChange }: Props) => {
           <Button size="sm" variant="outline" onClick={addSpellChoice} className="h-7 text-xs">
             <HelpCircle className="h-3 w-3 mr-1" /> Spell Choice
           </Button>
+          <Button size="sm" variant="outline" onClick={addAbilityChoice} className="h-7 text-xs">
+            <Plus className="h-3 w-3 mr-1" /> Stat Choice
+          </Button>
+          <Button size="sm" variant="outline" onClick={addSkillProficiency} className="h-7 text-xs">
+            <Sparkles className="h-3 w-3 mr-1" /> Skill Prof / Exp
+          </Button>
           <Button size="sm" variant="outline" onClick={addBonus} className="h-7 text-xs">
             <Sparkles className="h-3 w-3 mr-1" /> Bonus
+          </Button>
+          <Button size="sm" variant="outline" onClick={addDiceUpgrade} className="h-7 text-xs">
+            <Plus className="h-3 w-3 mr-1" /> Dice Upgrade
           </Button>
         </div>
       </div>
@@ -83,12 +109,12 @@ export const GrantsEditor = ({ grants, onChange }: Props) => {
       ) : (
         <div className="space-y-1.5">
           {list.map((g) => {
-            const chargesEditor = (
+            const chargesEditor = 'uses' in g ? (
               <ChargesEditor
                 uses={g.uses}
                 onChange={(uses) => update(g.id, { uses } as Partial<Grant>)}
               />
-            );
+            ) : null;
             if (g.kind === 'inline-action') {
               return (
                 <div key={g.id} className="rounded-sm bg-parchment-light p-1.5 text-xs space-y-1.5">
@@ -111,6 +137,7 @@ export const GrantsEditor = ({ grants, onChange }: Props) => {
                   </div>
                   <InlineActionEditor
                     action={g.action}
+                    availableResources={availableResources}
                     onChange={(action) => update(g.id, { action } as Partial<Grant>)}
                   />
                   {chargesEditor}
@@ -170,6 +197,110 @@ export const GrantsEditor = ({ grants, onChange }: Props) => {
                       onValue={(v) => update(g.id, { value: v } as Partial<Grant>)}
                     />
                   )}
+                  {g.kind === 'custom-dice-upgrade' && (
+                    <>
+                      <span className="text-royal font-display shrink-0">Dice</span>
+                      <Input
+                        value={g.diceName}
+                        onChange={(e) => update(g.id, { diceName: e.target.value } as Partial<Grant>)}
+                        placeholder="Dice name (e.g. Manipulation Dice)"
+                        className="h-6 flex-1 min-w-[120px] px-1.5 text-xs bg-parchment"
+                      />
+                      <select
+                        value={g.mode}
+                        onChange={(e) =>
+                          update(g.id, {
+                            mode: e.target.value as 'set' | 'add-count' | 'step-size',
+                          } as Partial<Grant>)
+                        }
+                        className="rounded-sm border border-ink/30 bg-parchment px-1 py-0.5 text-xs"
+                      >
+                        <option value="step-size">Step Size (d6→d8)</option>
+                        <option value="add-count">Add Count (+Nd)</option>
+                        <option value="set">Set Dice (e.g. 2d6)</option>
+                      </select>
+                      {g.mode === 'set' ? (
+                        <Input
+                          value={g.dice ?? ''}
+                          onChange={(e) => update(g.id, { dice: e.target.value } as Partial<Grant>)}
+                          placeholder="1d8"
+                          className="h-6 w-16 px-1 text-center font-mono text-xs bg-parchment"
+                        />
+                      ) : (
+                        <Input
+                          type="number"
+                          value={g.amount ?? 1}
+                          onChange={(e) => {
+                            const n = parseInt(e.target.value, 10);
+                            update(g.id, { amount: Number.isNaN(n) ? 1 : n } as Partial<Grant>);
+                          }}
+                          className="h-6 w-12 px-1 text-center font-mono text-xs bg-parchment"
+                        />
+                      )}
+                    </>
+                  )}
+                  {g.kind === 'ability-choice' && (
+                    <>
+                      <Sparkles className="h-3 w-3 text-oxblood-deep flex-shrink-0" />
+                      <span className="text-ink-faded">Stat Choice</span>
+                      <span className="flex-1 italic text-[0.65rem] text-ink-faded">
+                        Player chooses which ability score to increase inside the feat.
+                      </span>
+                      <span className="text-[0.65rem] text-ink-faded">Amount:</span>
+                      <Input
+                        type="number"
+                        value={g.value}
+                        onChange={(e) => update(g.id, { value: parseInt(e.target.value || '1', 10) } as Partial<Grant>)}
+                        className="h-6 w-14 px-1 text-center"
+                      />
+                    </>
+                  )}
+                  {g.kind === 'skill-proficiency' && (
+                    <>
+                      <Sparkles className="h-3 w-3 text-oxblood-deep flex-shrink-0" />
+                      <select
+                        value={g.tier}
+                        onChange={(e) =>
+                          update(g.id, {
+                            tier: e.target.value as 'prof' | 'expert' | 'prof-or-expert',
+                          } as Partial<Grant>)
+                        }
+                        className="rounded-sm border border-ink/30 bg-parchment px-1 py-0.5 font-display text-xs"
+                        title="Proficiency does not stack with existing Proficiency unless 'Prof or Expertise if Proficient' or 'Expertise' is selected"
+                      >
+                        <option value="prof">Skill Proficiency (+PB, non-stacking)</option>
+                        <option value="expert">Skill Expertise (+2×PB)</option>
+                        <option value="prof-or-expert">Proficiency (or Expertise if already Proficient)</option>
+                      </select>
+                      <select
+                        value={g.skillId ? g.skillId : '__choice__'}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          if (val === '__choice__') {
+                            update(g.id, {
+                              skillId: undefined,
+                              options: g.options ?? SKILLS.map((s) => s.id),
+                            } as Partial<Grant>);
+                          } else {
+                            update(g.id, {
+                              skillId: val,
+                              chosenSkillId: undefined,
+                            } as Partial<Grant>);
+                          }
+                        }}
+                        className="flex-1 rounded-sm border border-ink/30 bg-parchment px-1 py-0.5 text-xs"
+                      >
+                        <option value="__choice__">★ Player Choice (Choose on Sheet)</option>
+                        <optgroup label="Fixed Skill">
+                          {SKILLS.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name} ({s.ability.toUpperCase()})
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    </>
+                  )}
                   <button
                     onClick={() => remove(g.id)}
                     className="rounded p-0.5 text-ink-faded hover:text-oxblood-deep hover:bg-oxblood/10 flex-shrink-0"
@@ -183,6 +314,88 @@ export const GrantsEditor = ({ grants, onChange }: Props) => {
                     constraints={g.constraints}
                     onChange={(constraints) => update(g.id, { constraints } as Partial<Grant>)}
                   />
+                )}
+                {g.kind === 'ability-choice' && (
+                  <div className="rounded-sm border border-ink/15 bg-parchment/60 p-1.5 space-y-1">
+                    <div className="text-[0.65rem] uppercase tracking-wider text-ink-faded">
+                      Feat's Recommended / Allowed Stats (shown first to player)
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {ABILITY_KEYS.map((ab) => {
+                        const opts = g.options && g.options.length > 0 ? g.options : ABILITY_KEYS;
+                        const on = opts.includes(ab);
+                        return (
+                          <button
+                            key={ab}
+                            type="button"
+                            onClick={() => {
+                              const next = on
+                                ? opts.filter((k) => k !== ab)
+                                : [...opts, ab];
+                              update(g.id, {
+                                options: next.length ? next : [...ABILITY_KEYS],
+                              } as Partial<Grant>);
+                            }}
+                            className={`rounded-sm border px-2 py-0.5 text-[0.65rem] uppercase font-display ${
+                              on
+                                ? 'border-oxblood bg-oxblood/15 text-oxblood-deep font-semibold'
+                                : 'border-ink/30 bg-parchment text-ink-faded hover:text-ink'
+                            }`}
+                          >
+                            {ab}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                {g.kind === 'skill-proficiency' && !g.skillId && (
+                  <div className="rounded-sm border border-ink/15 bg-parchment/60 p-1.5 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.65rem] uppercase tracking-wider text-ink-faded">
+                        Allowed Skills for Player Choice
+                      </span>
+                      <div className="flex items-center gap-2 text-[0.62rem]">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            update(g.id, { options: SKILLS.map((s) => s.id) } as Partial<Grant>)
+                          }
+                          className="text-oxblood-deep hover:underline"
+                        >
+                          All Skills
+                        </button>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {SKILLS.map((sk) => {
+                        const allSkillIds = SKILLS.map((s) => s.id);
+                        const opts = g.options && g.options.length > 0 ? g.options : allSkillIds;
+                        const on = opts.includes(sk.id);
+                        return (
+                          <button
+                            key={sk.id}
+                            type="button"
+                            onClick={() => {
+                              const next = on
+                                ? opts.filter((k) => k !== sk.id)
+                                : [...opts, sk.id];
+                              update(g.id, {
+                                options: next.length ? next : allSkillIds,
+                              } as Partial<Grant>);
+                            }}
+                            className={`rounded-sm border px-1.5 py-0.5 text-[0.63rem] font-display ${
+                              on
+                                ? 'border-oxblood bg-oxblood/15 text-oxblood-deep font-semibold'
+                                : 'border-ink/30 bg-parchment text-ink-faded hover:text-ink'
+                            }`}
+                          >
+                            {sk.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
                 {chargesEditor}
               </div>
@@ -212,6 +425,7 @@ const BonusGrantRow = ({
           if (t === 'ability') onTarget({ type: 'ability', key: 'str' });
           else if (t === 'save') onTarget({ type: 'save', key: 'str' });
           else if (t === 'skill') onTarget({ type: 'skill', skillId: 'athletics' });
+          else if (t === 'custom-stat') onTarget({ type: 'custom-stat', statName: '' });
           else onTarget({ type: 'scalar', key: 'ac' });
         }}
         className="rounded-sm border border-ink/30 bg-parchment px-1 py-0.5"
@@ -220,6 +434,7 @@ const BonusGrantRow = ({
         <option value="ability">Ability</option>
         <option value="save">Save</option>
         <option value="skill">Skill</option>
+        <option value="custom-stat">Custom Stat</option>
       </select>
       {target.type === 'scalar' && (
         <select
@@ -248,10 +463,21 @@ const BonusGrantRow = ({
           {SKILLS.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       )}
+      {target.type === 'custom-stat' && (
+        <Input
+          value={target.statName}
+          onChange={(e) => onTarget({ type: 'custom-stat', statName: e.target.value })}
+          placeholder="Custom stat name (e.g. Divination Rating)"
+          className="h-6 flex-1 px-1.5 text-xs bg-parchment"
+        />
+      )}
       <Input
         type="number"
         value={value}
-        onChange={(e) => onValue(parseInt(e.target.value || '0', 10))}
+        onChange={(e) => {
+          const n = parseInt(e.target.value, 10);
+          onValue(Number.isNaN(n) ? 0 : n);
+        }}
         className="h-6 w-14 px-1 text-center"
       />
     </>
@@ -272,9 +498,11 @@ const ACTION_TIMES: { v: ActionTime; label: string }[] = [
 
 const InlineActionEditor = ({
   action,
+  availableResources,
   onChange,
 }: {
   action: Omit<LibraryAction, 'id'>;
+  availableResources?: ResourceOption[];
   onChange: (a: Omit<LibraryAction, 'id'>) => void;
 }) => {
   const set = (patch: Partial<Omit<LibraryAction, 'id'>>) => onChange({ ...action, ...patch });
@@ -387,6 +615,14 @@ const InlineActionEditor = ({
         className="h-7 px-2 text-xs"
         placeholder="Description / notes"
       />
+      {(availableResources?.length || action.resourceCost) && (
+        <ResourceCostPicker
+          value={action.resourceCost}
+          onChange={(resourceCost) => set({ resourceCost })}
+          resources={availableResources ?? []}
+          label="Consumes Resource on Use"
+        />
+      )}
     </div>
   );
 };
@@ -410,35 +646,63 @@ const ChargesEditor = ({
 
   if (!enabled) {
     return (
-      <button
-        onClick={() => { setOpen(true); onChange({ formula: '1', reset: 'long' }); }}
-        className="flex items-center gap-1 text-[0.65rem] text-ink-faded hover:text-oxblood-deep"
-        type="button"
-      >
-        <Zap className="h-3 w-3" /> Add charges
-      </button>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button
+          onClick={() => { setOpen(true); onChange({ formula: '1', reset: 'long' }); }}
+          className="flex items-center gap-1 rounded-sm border border-forest/40 bg-forest/10 px-1.5 py-0.5 text-[0.65rem] font-medium text-forest hover:bg-forest/20"
+          type="button"
+        >
+          <Zap className="h-3 w-3" /> + Free Cast / Charges (1/LR)
+        </button>
+        <button
+          onClick={() => { setOpen(true); onChange({ formula: 'at-will', reset: 'none' }); }}
+          className="flex items-center gap-1 rounded-sm border border-ink/30 bg-parchment px-1.5 py-0.5 text-[0.65rem] text-ink-faded hover:text-ink"
+          type="button"
+        >
+          + At-Will (No Slot)
+        </button>
+      </div>
     );
   }
   return (
-    <div className="rounded-sm border border-ink/15 bg-parchment/60 p-1.5">
-      <div className="flex items-center gap-1.5 mb-1">
-        <Zap className="h-3 w-3 text-ink-faded" />
-        <span className="text-[0.65rem] uppercase tracking-wider text-ink-faded">Charges</span>
-        <button
-          type="button"
-          onClick={() => { setOpen(false); onChange(undefined); }}
-          className="ml-auto text-[0.65rem] text-ink-faded hover:text-oxblood-deep"
-        >
-          remove
-        </button>
+    <div className="rounded-sm border border-forest/35 bg-forest/5 p-1.5 space-y-1.5">
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <Zap className="h-3 w-3 text-forest" />
+        <span className="text-[0.65rem] uppercase tracking-wider text-forest font-semibold">
+          Free Casts / Charges (Without Spell Slot)
+        </span>
+        <div className="flex items-center gap-1 ml-auto">
+          {[
+            { label: '1/LR', formula: '1', reset: 'long' as ResetType },
+            { label: '1/SR', formula: '1', reset: 'short' as ResetType },
+            { label: 'PB/LR', formula: 'PB', reset: 'long' as ResetType },
+            { label: 'At-Will', formula: 'at-will', reset: 'none' as ResetType },
+          ].map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => onChange({ ...u, formula: preset.formula, reset: preset.reset })}
+              className="rounded border border-ink/25 bg-parchment px-1 py-0.2 text-[0.6rem] text-ink hover:bg-secondary"
+            >
+              {preset.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => { setOpen(false); onChange(undefined); }}
+            className="ml-1 text-[0.65rem] text-ink-faded hover:text-oxblood-deep"
+          >
+            remove
+          </button>
+        </div>
       </div>
       <div className="grid grid-cols-3 gap-1.5">
         <label className="flex flex-col text-[0.65rem] text-ink-faded">
-          Max
+          Max (or at-will)
           <Input
             value={u.formula ?? ''}
             onChange={(e) => onChange({ ...u, formula: e.target.value })}
-            placeholder="3, PB, 1+CHA"
+            placeholder="1, PB, CHA, at-will"
             className="mt-0.5 h-6 px-1.5 font-mono"
           />
         </label>

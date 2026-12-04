@@ -8,7 +8,6 @@ import { Moon, Sunrise } from 'lucide-react';
 import type { Character } from '@/lib/types';
 import type { Derived } from '@/lib/rules';
 import { useAppStore } from '@/lib/store';
-import { CLASSES } from '@/lib/srd';
 import { abilityMod } from '@/lib/rules';
 import { toast } from 'sonner';
 
@@ -17,29 +16,32 @@ interface Props { character: Character; derived: Derived }
 export const RestControls = ({ character: c, derived: d }: Props) => {
   const shortRest = useAppStore((s) => s.shortRest);
   const longRest = useAppStore((s) => s.longRest);
+  const libraryClasses = useAppStore((s) => s.library.classes);
   const [open, setOpen] = useState(false);
   const [diceToSpend, setDiceToSpend] = useState(0);
-  const cls = CLASSES.find((x) => x.id === c.classId);
-  const die = cls?.hitDie ?? 8;
-  const conMod = abilityMod(c.abilities.con);
-
-  const rollDice = (count: number) => {
-    let total = 0;
-    for (let i = 0; i < count; i++) {
-      total += Math.max(1, Math.floor(Math.random() * die) + 1) + conMod;
-    }
-    return total;
-  };
+  const [manualHeal, setManualHeal] = useState('');
+  const cls = libraryClasses.find((x) => x.id === c.classId);
+  const die = d.hitDie;
+  const conMod = abilityMod(d.effectiveAbilities.con);
 
   const handleShort = () => {
     const cap = Math.max(0, Math.min(diceToSpend, d.hitDiceRemaining));
-    const rolled = cap > 0 ? rollDice(cap) : 0;
-    shortRest(c.id, { rolled, count: cap });
-    if (cap === 0) {
+    const parsedHeal = parseInt(manualHeal, 10);
+    const healed = !Number.isNaN(parsedHeal) && parsedHeal > 0 ? parsedHeal : 0;
+    shortRest(c.id, { rolled: healed, count: cap });
+    if (cap === 0 && healed === 0) {
       toast.success('Short rest taken — short-rest resources restored');
+    } else if (healed > 0) {
+      toast.success(
+        `Short rest: spent ${cap} d${die}${cap === 1 ? '' : 's'}, healed ${healed} HP`,
+      );
     } else {
-      toast.success(`Short rest: spent ${cap} hit di${cap === 1 ? 'e' : 'ce'}, recovered ${rolled} HP`);
+      toast.success(
+        `Short rest: spent ${cap} d${die}${cap === 1 ? '' : 's'} — roll & apply HP healing manually`,
+      );
     }
+    setDiceToSpend(0);
+    setManualHeal('');
     setOpen(false);
   };
 
@@ -56,20 +58,34 @@ export const RestControls = ({ character: c, derived: d }: Props) => {
             <DialogTitle className="font-display text-oxblood-deep">Short Rest</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-ink-faded">
-            Spend hit dice (d{die}+{conMod >= 0 ? `+${conMod}` : conMod} CON). Resets short-rest features
+            Roll your own hit dice (<strong className="text-ink">d{die}{conMod >= 0 ? `+${conMod}` : conMod}</strong> CON per die). Resets short-rest features
             {cls?.caster === 'pact' ? ' and pact slots' : ''}.
           </p>
-          <div className="flex items-center gap-3">
-            <span className="text-sm">Hit dice to spend:</span>
-            <Input
-              type="number"
-              min={0}
-              max={d.hitDiceRemaining}
-              value={diceToSpend}
-              onChange={(e) => setDiceToSpend(Math.max(0, Math.min(d.hitDiceRemaining, parseInt(e.target.value || '0', 10))))}
-              className="w-20"
-            />
-            <span className="text-xs text-ink-faded">({d.hitDiceRemaining} available)</span>
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-3">
+              <span className="text-sm w-36">Hit dice to spend:</span>
+              <Input
+                type="number"
+                min={0}
+                max={d.hitDiceRemaining}
+                value={diceToSpend}
+                onChange={(e) => setDiceToSpend(Math.max(0, Math.min(d.hitDiceRemaining, parseInt(e.target.value || '0', 10))))}
+                className="w-20"
+              />
+              <span className="text-xs text-ink-faded">({d.hitDiceRemaining}/{d.hitDiceTotal} d{die} left)</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-sm w-36">HP rolled (optional):</span>
+              <Input
+                type="number"
+                min={0}
+                placeholder="0"
+                value={manualHeal}
+                onChange={(e) => setManualHeal(e.target.value)}
+                className="w-20"
+              />
+              <span className="text-xs text-ink-faded">Leave blank to heal manually</span>
+            </div>
           </div>
           <DialogFooter>
             <Button onClick={handleShort} className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep">

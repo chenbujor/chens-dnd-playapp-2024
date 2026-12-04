@@ -1,30 +1,36 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
-import { Toaster as Sonner } from "@/components/ui/sonner";
-import { Toaster } from "@/components/ui/toaster";
-import { TooltipProvider } from "@/components/ui/tooltip";
-import Index from "./pages/Index.tsx";
-import NotFound from "./pages/NotFound.tsx";
-import CharacterPage from "./pages/CharacterPage.tsx";
-import LibraryPage from "./pages/LibraryPage.tsx";
+import { useEffect } from 'react';
+import { BrowserRouter, HashRouter, Route, Routes } from 'react-router-dom';
+import { Toaster as Sonner } from '@/components/ui/sonner';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import { initGoogleDriveAutoSync } from '@/lib/googleDriveSync';
+import Library from './pages/Library';
+import NotFound from './pages/NotFound';
+import CharacterPage from './pages/CharacterPage';
+import LibraryPage from './pages/LibraryPage';
 
-const queryClient = new QueryClient();
+const useHashRouter =
+  typeof window !== 'undefined' &&
+  (window.location.protocol === 'file:' || window.location.hostname.endsWith('.github.io'));
+const Router = useHashRouter ? HashRouter : BrowserRouter;
 
-const App = () => (
-  <QueryClientProvider client={queryClient}>
+const App = () => {
+  useEffect(() => {
+    initGoogleDriveAutoSync();
+  }, []);
+
+  return (
     <TooltipProvider>
-      <Toaster />
       <Sonner />
-      <BrowserRouter>
+      <Router>
         <Routes>
-          <Route path="/" element={<Index />} />
+          <Route path="/" element={<Library />} />
           <Route path="/character/:id" element={<CharacterPage />} />
           <Route path="/library" element={<LibraryPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
-      </BrowserRouter>
+      </Router>
     </TooltipProvider>
-  </QueryClientProvider>
-);
+  );
+};
 
 export default App;
