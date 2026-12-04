@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ABILITY_KEYS, type Character, type CharacterAction, type SpellEntry, type ActionTime, type GrantUses, type AbilityKey } from '@/lib/types';
 import type { Derived, GrantSourceHoverInfo } from '@/lib/rules';
 import {
@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { moveItemToTarget } from '@/lib/masonryLayout';
+import { startTouchHoldDrag } from '@/lib/useSectionOrder';
 import { useAppStore } from '@/lib/store';
 import { SheetCreatorDialog } from '@/components/SheetCreatorDialog';
 import { HiddenPanelsBar, HidePanelButton, useHiddenPanels } from '@/components/HiddenPanelsBar';
@@ -775,22 +776,33 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
     });
   };
 
+  const liveSlotOrderRef = useRef<Slot[] | null>(null);
+  liveSlotOrderRef.current = liveSlotOrder;
+  const liveEntryOrderRef = useRef<string[] | null>(null);
+  liveEntryOrderRef.current = liveEntryOrder;
+  const draggedEntryRef = useRef<{ slot: Slot; key: string } | null>(null);
+  draggedEntryRef.current = draggedEntry;
+
   const commitSlotOrder = () => {
-    if (liveSlotOrder) {
-      patchUiPrefs({ actionEconomySlotOrder: liveSlotOrder });
+    const order = liveSlotOrderRef.current;
+    if (order) {
+      patchUiPrefs({ actionEconomySlotOrder: order });
     }
+    liveSlotOrderRef.current = null;
     setDraggedSlot(null);
     setLiveSlotOrder(null);
     setDragArmedSlot(null);
   };
 
   const commitEntryOrder = (slot: Slot, fullSortedEntries: Entry[]) => {
-    if (liveEntryOrder && draggedEntry?.slot === slot) {
+    const order = liveEntryOrderRef.current;
+    const curDragged = draggedEntryRef.current;
+    if (order && curDragged?.slot === slot) {
       // Merge visible reordered keys back into full slot order (keeping filtered-out entries in place)
-      const visibleSet = new Set(liveEntryOrder);
+      const visibleSet = new Set(order);
       let vi = 0;
       const merged = fullSortedEntries.map((e) =>
-        visibleSet.has(e.key) ? liveEntryOrder[vi++] ?? e.key : e.key,
+        visibleSet.has(e.key) ? order[vi++] ?? e.key : e.key,
       );
       patchUiPrefs({
         actionEconomyOrder: {
@@ -799,6 +811,8 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         },
       });
     }
+    liveEntryOrderRef.current = null;
+    draggedEntryRef.current = null;
     setDraggedEntry(null);
     setLiveEntryOrder(null);
     setDragArmedEntryKey(null);
@@ -1010,39 +1024,68 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
           return (
             <section
               key={slot}
-              draggable={dragArmedSlot === slot && !draggedEntry}
+              data-dnd-ae-slot={slot}
+              draggable={sheetEditMode && dragArmedSlot === slot && !draggedEntry}
               onDragStart={(ev) => {
-                if (dragArmedSlot !== slot || draggedEntry) {
+                if (!sheetEditMode || dragArmedSlot !== slot || draggedEntry) {
                   ev.preventDefault();
                   return;
                 }
                 setDraggedSlot(slot);
+                liveSlotOrderRef.current = orderedSlots;
                 setLiveSlotOrder(orderedSlots);
                 ev.dataTransfer.effectAllowed = 'move';
                 ev.dataTransfer.setData('text/plain', `slot:${slot}`);
               }}
               onDragEnter={(ev) => {
-                if (!draggedSlot || draggedSlot === slot) return;
+                if (!sheetEditMode || !draggedSlot || draggedSlot === slot) return;
                 ev.preventDefault();
-                setLiveSlotOrder((cur) => moveItemToTarget(cur ?? orderedSlots, draggedSlot, slot));
+                setLiveSlotOrder((cur) => {
+                  const next = moveItemToTarget(cur ?? orderedSlots, draggedSlot, slot);
+                  liveSlotOrderRef.current = next;
+                  return next;
+                });
               }}
               onDragOver={(ev) => {
-                if (!draggedSlot) return;
+                if (!sheetEditMode || !draggedSlot) return;
                 ev.preventDefault();
                 ev.dataTransfer.dropEffect = 'move';
               }}
               onDrop={(ev) => {
-                if (!draggedSlot) return;
+                if (!sheetEditMode || !draggedSlot) return;
                 ev.preventDefault();
                 commitSlotOrder();
               }}
               onDragEnd={() => {
+                liveSlotOrderRef.current = null;
                 setDraggedSlot(null);
                 setLiveSlotOrder(null);
                 setDragArmedSlot(null);
               }}
               onMouseUp={() => {
                 if (dragArmedSlot === slot) setDragArmedSlot(null);
+              }}
+              onTouchStart={(ev) => {
+                if (!sheetEditMode) return;
+                startTouchHoldDrag(ev, {
+                  onActivate: () => {
+                    setDraggedSlot(slot);
+                    liveSlotOrderRef.current = orderedSlots;
+                    setLiveSlotOrder(orderedSlots);
+                  },
+                  onMove: (clientX, clientY) => {
+                    const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+                    const targetSlot = el?.closest('[data-dnd-ae-slot]')?.getAttribute('data-dnd-ae-slot') as Slot | null;
+                    if (targetSlot && targetSlot !== slot) {
+                      setLiveSlotOrder((cur) => {
+                        const next = moveItemToTarget(cur ?? orderedSlots, slot, targetSlot);
+                        liveSlotOrderRef.current = next;
+                        return next;
+                      });
+                    }
+                  },
+                  onEnd: () => commitSlotOrder(),
+                });
               }}
               className={cn(
                 'parchment-panel rounded-md p-4 transition-all',
@@ -1053,13 +1096,15 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
               <div className="relative z-10">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <div className="flex items-center gap-1 min-w-0">
-                    <span
-                      onMouseDown={() => setDragArmedSlot(slot)}
-                      className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none shrink-0"
-                      title="Drag to reorder column"
-                    >
-                      <GripVertical className="h-4 w-4" />
-                    </span>
+                    {sheetEditMode && (
+                      <span
+                        onMouseDown={() => setDragArmedSlot(slot)}
+                        className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none shrink-0"
+                        title="Drag to reorder column"
+                      >
+                        <GripVertical className="h-4 w-4" />
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => toggleSlotCollapsed(slot)}
@@ -1158,50 +1203,87 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                           return (
                             <li
                               key={e.key}
-                              draggable={dragArmedEntryKey === e.key}
+                              data-dnd-ae-entry-slot={slot}
+                              data-dnd-ae-entry-key={e.key}
+                              draggable={sheetEditMode && dragArmedEntryKey === e.key}
                               onDragStart={(ev) => {
-                                if (dragArmedEntryKey !== e.key) {
+                                if (!sheetEditMode || dragArmedEntryKey !== e.key) {
                                   ev.preventDefault();
                                   return;
                                 }
                                 ev.stopPropagation();
-                                setDraggedEntry({ slot, key: e.key });
-                                setLiveEntryOrder(filteredSorted.map((x) => x.key));
+                                const nextDragged = { slot, key: e.key };
+                                draggedEntryRef.current = nextDragged;
+                                const initialKeys = filteredSorted.map((x) => x.key);
+                                liveEntryOrderRef.current = initialKeys;
+                                setDraggedEntry(nextDragged);
+                                setLiveEntryOrder(initialKeys);
                                 ev.dataTransfer.effectAllowed = 'move';
                                 ev.dataTransfer.setData('text/plain', e.key);
                               }}
                               onDragEnter={(ev) => {
-                                if (!draggedEntry || draggedEntry.slot !== slot || draggedEntry.key === e.key) return;
+                                if (!sheetEditMode || !draggedEntry || draggedEntry.slot !== slot || draggedEntry.key === e.key) return;
                                 ev.preventDefault();
                                 ev.stopPropagation();
-                                setLiveEntryOrder((cur) =>
-                                  moveItemToTarget(
+                                setLiveEntryOrder((cur) => {
+                                  const next = moveItemToTarget(
                                     cur ?? filteredSorted.map((x) => x.key),
                                     draggedEntry.key,
                                     e.key,
-                                  ),
-                                );
+                                  );
+                                  liveEntryOrderRef.current = next;
+                                  return next;
+                                });
                               }}
                               onDragOver={(ev) => {
-                                if (!draggedEntry || draggedEntry.slot !== slot) return;
+                                if (!sheetEditMode || !draggedEntry || draggedEntry.slot !== slot) return;
                                 ev.preventDefault();
                                 ev.stopPropagation();
                                 ev.dataTransfer.dropEffect = 'move';
                               }}
                               onDrop={(ev) => {
-                                if (!draggedEntry || draggedEntry.slot !== slot) return;
+                                if (!sheetEditMode || !draggedEntry || draggedEntry.slot !== slot) return;
                                 ev.preventDefault();
                                 ev.stopPropagation();
                                 commitEntryOrder(slot, fullSorted);
                               }}
                               onDragEnd={(ev) => {
                                 ev.stopPropagation();
+                                liveEntryOrderRef.current = null;
+                                draggedEntryRef.current = null;
                                 setDraggedEntry(null);
                                 setLiveEntryOrder(null);
                                 setDragArmedEntryKey(null);
                               }}
                               onMouseUp={() => {
                                 if (dragArmedEntryKey === e.key) setDragArmedEntryKey(null);
+                              }}
+                              onTouchStart={(ev) => {
+                                if (!sheetEditMode) return;
+                                ev.stopPropagation();
+                                const initialKeys = filteredSorted.map((x) => x.key);
+                                startTouchHoldDrag(ev, {
+                                  onActivate: () => {
+                                    const nextDragged = { slot, key: e.key };
+                                    draggedEntryRef.current = nextDragged;
+                                    liveEntryOrderRef.current = initialKeys;
+                                    setDraggedEntry(nextDragged);
+                                    setLiveEntryOrder(initialKeys);
+                                  },
+                                  onMove: (clientX, clientY) => {
+                                    const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+                                    const li = el?.closest(`[data-dnd-ae-entry-slot="${slot}"]`) as HTMLElement | null;
+                                    const targetKey = li?.getAttribute('data-dnd-ae-entry-key');
+                                    if (targetKey && targetKey !== e.key) {
+                                      setLiveEntryOrder((cur) => {
+                                        const next = moveItemToTarget(cur ?? initialKeys, e.key, targetKey);
+                                        liveEntryOrderRef.current = next;
+                                        return next;
+                                      });
+                                    }
+                                  },
+                                  onEnd: () => commitEntryOrder(slot, fullSorted),
+                                });
                               }}
                               className={cn(
                                 'stat-block rounded-sm p-2 transition-all',
@@ -1210,16 +1292,18 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                               )}
                             >
                               <div className="flex items-start gap-1">
-                                <span
-                                  onMouseDown={(ev) => {
-                                    ev.stopPropagation();
-                                    setDragArmedEntryKey(e.key);
-                                  }}
-                                  className="mt-0.5 cursor-grab active:cursor-grabbing text-ink-faded/60 hover:text-oxblood-deep flex-shrink-0 select-none"
-                                  title="Drag to reorder action"
-                                >
-                                  <GripVertical className="h-3.5 w-3.5" />
-                                </span>
+                                {sheetEditMode && (
+                                  <span
+                                    onMouseDown={(ev) => {
+                                      ev.stopPropagation();
+                                      setDragArmedEntryKey(e.key);
+                                    }}
+                                    className="mt-0.5 cursor-grab active:cursor-grabbing text-ink-faded/60 hover:text-oxblood-deep flex-shrink-0 select-none"
+                                    title="Drag to reorder action"
+                                  >
+                                    <GripVertical className="h-3.5 w-3.5" />
+                                  </span>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => toggleEntryCollapsed(e.key)}

@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { buildMasonrySegments, mergeVisibleOrder, moveItemToTarget } from '@/lib/masonryLayout';
+import { startTouchHoldDrag } from '@/lib/useSectionOrder';
 import {
   Building2,
   Camera,
@@ -215,10 +216,15 @@ export const NotesView = ({ character: c }: Props) => {
     patchLayout({ widths: { ...widths, [id]: getWidth(id) === 'full' ? 'half' : 'full' } });
   };
 
+  const liveOrderRef = useRef<NoteWidgetId[] | null>(null);
+  liveOrderRef.current = liveOrder;
+
   const commitLiveOrder = () => {
-    if (liveOrder) {
-      patchLayout({ order: mergeVisibleOrder(orderedIds, liveOrder, hiddenSet) });
+    const order = liveOrderRef.current;
+    if (order) {
+      patchLayout({ order: mergeVisibleOrder(orderedIds, order, hiddenSet) });
     }
+    liveOrderRef.current = null;
     setDraggedId(null);
     setLiveOrder(null);
     setDragArmedId(null);
@@ -1077,6 +1083,7 @@ export const NotesView = ({ character: c }: Props) => {
             return (
               <section
                 key={id}
+                data-dnd-note={id}
                 draggable={dragArmedId === id}
                 onDragStart={(e) => {
                   if (dragArmedId !== id) {
@@ -1084,6 +1091,7 @@ export const NotesView = ({ character: c }: Props) => {
                     return;
                   }
                   setDraggedId(id);
+                  liveOrderRef.current = visibleIds;
                   setLiveOrder(visibleIds);
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', id);
@@ -1091,7 +1099,11 @@ export const NotesView = ({ character: c }: Props) => {
                 onDragEnter={(e) => {
                   if (!draggedId || draggedId === id) return;
                   e.preventDefault();
-                  setLiveOrder((cur) => moveItemToTarget(cur ?? visibleIds, draggedId, id));
+                  setLiveOrder((cur) => {
+                    const next = moveItemToTarget(cur ?? visibleIds, draggedId, id);
+                    liveOrderRef.current = next;
+                    return next;
+                  });
                 }}
                 onDragOver={(e) => {
                   if (!draggedId) return;
@@ -1103,12 +1115,34 @@ export const NotesView = ({ character: c }: Props) => {
                   commitLiveOrder();
                 }}
                 onDragEnd={() => {
+                  liveOrderRef.current = null;
                   setDraggedId(null);
                   setLiveOrder(null);
                   setDragArmedId(null);
                 }}
                 onMouseUp={() => {
                   if (dragArmedId === id) setDragArmedId(null);
+                }}
+                onTouchStart={(e) => {
+                  startTouchHoldDrag(e, {
+                    onActivate: () => {
+                      setDraggedId(id);
+                      liveOrderRef.current = visibleIds;
+                      setLiveOrder(visibleIds);
+                    },
+                    onMove: (clientX, clientY) => {
+                      const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+                      const targetId = el?.closest('[data-dnd-note]')?.getAttribute('data-dnd-note') as NoteWidgetId | null;
+                      if (targetId && targetId !== id) {
+                        setLiveOrder((cur) => {
+                          const next = moveItemToTarget(cur ?? visibleIds, id, targetId);
+                          liveOrderRef.current = next;
+                          return next;
+                        });
+                      }
+                    },
+                    onEnd: () => commitLiveOrder(),
+                  });
                 }}
                 className={cn(
                   'parchment-panel rounded-md p-3 transition-all',

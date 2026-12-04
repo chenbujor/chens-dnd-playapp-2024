@@ -805,6 +805,24 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     origY: number;
     origZoom: number;
   } | null>(null);
+  // Pending tap-and-hold (350ms) card drag on mobile touch
+  const touchHoldNodeRef = useRef<{
+    timerId: number;
+    pointerId: number;
+    nodeId: string;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    groupIds: string[];
+  } | null>(null);
+
+  const clearTouchHoldNode = () => {
+    if (touchHoldNodeRef.current) {
+      window.clearTimeout(touchHoldNodeRef.current.timerId);
+      touchHoldNodeRef.current = null;
+    }
+  };
 
   // Non-passive native wheel & multi-touch pinch-to-zoom listeners so scrolling/pinching NEVER zooms or scrolls the whole app
   useEffect(() => {
@@ -853,7 +871,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length >= 2) {
         e.preventDefault();
-        // Cancel any single-finger pan or node drag so pinching stays rock-solid
+        // Cancel any single-finger pan, pending touch-hold, or node drag so pinching stays rock-solid
+        clearTouchHoldNode();
         panDragRef.current = null;
         nodeDragRef.current = null;
         setDraggingNodePos(null);
@@ -945,6 +964,22 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
   const handleCanvasPointerMove = (e: React.PointerEvent) => {
     if (pinchRef.current) return;
+    if (touchHoldNodeRef.current && e.pointerId === touchHoldNodeRef.current.pointerId) {
+      const h = touchHoldNodeRef.current;
+      if (Math.hypot(e.clientX - h.startClientX, e.clientY - h.startClientY) > 8) {
+        // Finger moved before 350ms hold completed -> smoothly pan the board instead of dragging the card!
+        clearTouchHoldNode();
+        panDragRef.current = {
+          startClientX: h.startClientX,
+          startClientY: h.startClientY,
+          origX: viewportRef.current.x,
+          origY: viewportRef.current.y,
+          moved: true,
+        };
+      } else {
+        return;
+      }
+    }
     const el = canvasRef.current;
     if ((connectingFromId || connectingFromIds) && el) {
       const rect = el.getBoundingClientRect();
@@ -1058,6 +1093,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   };
 
   const handleCanvasPointerUp = () => {
+    clearTouchHoldNode();
     if (boxSelect) {
       const minX = Math.min(boxSelect.x1, boxSelect.x2);
       const maxX = Math.max(boxSelect.x1, boxSelect.x2);
@@ -1239,6 +1275,48 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     }
 
     const groupIds = selectedNodeIds.has(node.id) ? Array.from(selectedNodeIds) : [node.id];
+
+    // On mobile touch: require a 350ms tap-and-hold to pick up & drag a card.
+    // Moving before 350ms seamlessly pans the board instead; quick tap selects/opens the card.
+    if (e.pointerType === 'touch') {
+      clearTouchHoldNode();
+      const pointerId = e.pointerId;
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const origX = node.x;
+      const origY = node.y;
+      const timerId = window.setTimeout(() => {
+        if (!touchHoldNodeRef.current || touchHoldNodeRef.current.pointerId !== pointerId) return;
+        touchHoldNodeRef.current = null;
+        try {
+          navigator.vibrate?.(25);
+        } catch {
+          // ignore unsupported vibrate
+        }
+        nodeDragRef.current = {
+          nodeId: node.id,
+          startClientX,
+          startClientY,
+          origX,
+          origY,
+          moved: true,
+          groupIds,
+        };
+        setDraggingNodePos({ id: node.id, x: origX, y: origY, dx: 0, dy: 0, groupIds });
+      }, 350);
+      touchHoldNodeRef.current = {
+        timerId,
+        pointerId,
+        nodeId: node.id,
+        startClientX,
+        startClientY,
+        origX,
+        origY,
+        groupIds,
+      };
+      return;
+    }
+
     nodeDragRef.current = {
       nodeId: node.id,
       startClientX: e.clientX,

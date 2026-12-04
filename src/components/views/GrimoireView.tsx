@@ -393,8 +393,9 @@ export const GrimoireView = ({ character: c, derived: d }: Props) => {
   const patchUiPrefs = (patch: Partial<NonNullable<Character['uiPrefs']>>) => {
     updateCharacter(c.id, { uiPrefs: { ...(c.uiPrefs ?? {}), ...patch } });
   };
+  const sheetEditMode = useAppStore((s) => s.sheetEditMode);
   const { isHidden, hidePanel, unhidePanel, showAll, hiddenList } = useHiddenPanels(c, 'grimoire');
-  const sectionOrder = useSectionOrder(c, 'grimoire-sections', ['stats', 'slots', 'allocations'] as const);
+  const sectionOrder = useSectionOrder(c, 'grimoire-sections', ['stats', 'slots', 'allocations'] as const, sheetEditMode);
   const GRIMOIRE_PANEL_LABELS: Record<string, string> = {
     stats: 'Spellcasting Stats Bar',
     slots: 'Spell Slot Manager',
@@ -1465,13 +1466,13 @@ export const GrimoireView = ({ character: c, derived: d }: Props) => {
       >
         <div className="relative z-10">
           <div className="flex items-center justify-between mb-1">
-            <span
+            {sheetEditMode && (<span
               onMouseDown={() => sectionOrder.armDrag('stats')}
               className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
               title="Drag to reorder section"
             >
               <GripVertical className="h-3.5 w-3.5" />
-            </span>
+            </span>)}
             <HidePanelButton label="Spellcasting Stats Bar" onHide={() => hidePanel('stats')} />
           </div>
           <div className="grid gap-2 sm:grid-cols-6">
@@ -1527,13 +1528,13 @@ export const GrimoireView = ({ character: c, derived: d }: Props) => {
         <div className="relative z-10 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sectionOrder.armDrag('slots')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to reorder section"
               >
                 <GripVertical className="h-4 w-4" />
-              </span>
+              </span>)}
               <button
                 type="button"
                 onClick={() => setShowSlotManager((v) => !v)}
@@ -1882,13 +1883,13 @@ export const GrimoireView = ({ character: c, derived: d }: Props) => {
         <div className="relative z-10 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sectionOrder.armDrag('allocations')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to reorder section"
               >
                 <GripVertical className="h-4 w-4" />
-              </span>
+              </span>)}
               <button
                 type="button"
                 onClick={() => setShowAllocations((v) => !v)}

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { Character } from '@/lib/types';
 import { ABILITY_KEYS, ABILITY_NAMES } from '@/lib/types';
 import {
@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { buildMasonrySegments, mergeVisibleOrder, moveItemToTarget } from '@/lib/masonryLayout';
+import { startTouchHoldDrag } from '@/lib/useSectionOrder';
 import { Pips } from '@/components/Pips';
 import { KeywordText } from '@/components/KeywordText';
 import { WeaponAmmoCounter } from '@/components/WeaponAmmoControls';
@@ -203,10 +204,15 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
     patchLayout({ order: next });
   };
 
+  const liveOrderRef = useRef<WidgetId[] | null>(null);
+  liveOrderRef.current = liveOrder;
+
   const commitLiveOrder = () => {
-    if (liveOrder) {
-      patchLayout({ order: mergeVisibleOrder(orderedIds, liveOrder, hiddenSet) });
+    const order = liveOrderRef.current;
+    if (order) {
+      patchLayout({ order: mergeVisibleOrder(orderedIds, order, hiddenSet) });
     }
+    liveOrderRef.current = null;
     setDraggedId(null);
     setLiveOrder(null);
   };
@@ -1209,34 +1215,65 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
             const idx = displayIds.indexOf(id);
             const isDragging = draggedId === id;
 
+            const canDrag = sheetEditMode && customizing;
             return (
               <section
                 key={id}
-                draggable={customizing}
+                data-dnd-classic={id}
+                draggable={canDrag}
                 onDragStart={(e) => {
-                  if (!customizing) return;
+                  if (!canDrag) return;
                   setDraggedId(id);
+                  liveOrderRef.current = visibleIds;
                   setLiveOrder(visibleIds);
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('text/plain', id);
                 }}
                 onDragEnter={(e) => {
-                  if (!customizing || !draggedId || draggedId === id) return;
+                  if (!canDrag || !draggedId || draggedId === id) return;
                   e.preventDefault();
-                  setLiveOrder((cur) => moveItemToTarget(cur ?? visibleIds, draggedId, id));
+                  setLiveOrder((cur) => {
+                    const next = moveItemToTarget(cur ?? visibleIds, draggedId, id);
+                    liveOrderRef.current = next;
+                    return next;
+                  });
                 }}
                 onDragOver={(e) => {
-                  if (!customizing || !draggedId) return;
+                  if (!canDrag || !draggedId) return;
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
                 }}
                 onDrop={(e) => {
+                  if (!canDrag) return;
                   e.preventDefault();
                   commitLiveOrder();
                 }}
                 onDragEnd={() => {
+                  liveOrderRef.current = null;
                   setDraggedId(null);
                   setLiveOrder(null);
+                }}
+                onTouchStart={(e) => {
+                  if (!canDrag) return;
+                  startTouchHoldDrag(e, {
+                    onActivate: () => {
+                      setDraggedId(id);
+                      liveOrderRef.current = visibleIds;
+                      setLiveOrder(visibleIds);
+                    },
+                    onMove: (clientX, clientY) => {
+                      const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+                      const targetId = el?.closest('[data-dnd-classic]')?.getAttribute('data-dnd-classic') as WidgetId | null;
+                      if (targetId && targetId !== id) {
+                        setLiveOrder((cur) => {
+                          const next = moveItemToTarget(cur ?? visibleIds, id, targetId);
+                          liveOrderRef.current = next;
+                          return next;
+                        });
+                      }
+                    },
+                    onEnd: () => commitLiveOrder(),
+                  });
                 }}
                 className={cn(
                   'parchment-panel rounded-md p-3 transition-all',
@@ -1247,7 +1284,7 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
                 <div className="relative z-10">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      {customizing && (
+                      {canDrag && (
                         <span
                           className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep"
                           title="Drag to reorder"

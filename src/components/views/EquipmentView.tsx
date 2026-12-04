@@ -69,12 +69,12 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
   const [search, setSearch] = useState('');
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const { isHidden, hidePanel, unhidePanel, showAll, hiddenList } = useHiddenPanels(c, 'equipment');
-  const sectionOrder = useSectionOrder<EquipSection>(c, 'equipment-sections', [
-    'coins',
-    'weapons',
-    'inventory',
-    'attuned',
-  ] as const);
+  const sectionOrder = useSectionOrder<EquipSection>(
+    c,
+    'equipment-sections',
+    ['coins', 'weapons', 'inventory', 'attuned'] as const,
+    sheetEditMode,
+  );
 
   const EQUIP_PANEL_LABELS: Record<EquipSection, string> = {
     coins: 'Coin Pouch',
@@ -241,13 +241,13 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
         <div className="relative z-10">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2.5">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sectionOrder.armDrag('coins')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to reorder section"
               >
                 <GripVertical className="h-4 w-4" />
-              </span>
+              </span>)}
               <button
                 type="button"
                 onClick={() => toggleSection('coins')}
@@ -388,13 +388,13 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
         <div className="relative z-10">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sectionOrder.armDrag('weapons')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to reorder section"
               >
                 <GripVertical className="h-4 w-4" />
-              </span>
+              </span>)}
               <button
                 type="button"
                 onClick={() => toggleSection('weapons')}
@@ -736,13 +736,13 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
         <div className="relative z-10">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sectionOrder.armDrag('inventory')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to reorder section"
               >
                 <GripVertical className="h-4 w-4" />
-              </span>
+              </span>)}
               <button
                 type="button"
                 onClick={() => toggleSection('inventory')}
@@ -1107,13 +1107,13 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
         <div className="relative z-10">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-1.5">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sectionOrder.armDrag('attuned')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to reorder section"
               >
                 <GripVertical className="h-4 w-4" />
-              </span>
+              </span>)}
               <button
                 type="button"
                 onClick={() => toggleSection('attuned')}

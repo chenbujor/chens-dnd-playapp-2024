@@ -1711,8 +1711,9 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
     c,
     'features-groups',
     SOURCES.map((s) => s.key),
+    sheetEditMode,
   );
-  const sideOrder = useSectionOrder(c, 'features-side', ['bonuses', 'defenses', 'proficiencies'] as const);
+  const sideOrder = useSectionOrder(c, 'features-side', ['bonuses', 'defenses', 'proficiencies'] as const, sheetEditMode);
   const FEAT_PANEL_LABELS: Record<string, string> = {
     ...Object.fromEntries(SOURCES.map((s) => [s.key, s.group])),
     'subclass-banner': 'Subclass Choice',
@@ -1800,13 +1801,13 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5">
-                  <span
+                  {sheetEditMode && (<span
                     onMouseDown={() => groupOrder.armDrag(g.key)}
                     className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                     title="Drag to reorder section"
                   >
                     <GripVertical className="h-4 w-4" />
-                  </span>
+                  </span>)}
                   <div
                     onClick={() => toggleGroupCollapsed(g.key)}
                     className="flex items-center gap-2 cursor-pointer select-none"
@@ -2123,13 +2124,13 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
             )}
           >
             <div className="absolute right-3 top-3 z-20 flex items-center gap-1">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => sideOrder.armDrag('bonuses')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none p-0.5"
                 title="Drag to reorder panel"
               >
                 <GripVertical className="h-3.5 w-3.5" />
-              </span>
+              </span>)}
               <HidePanelButton label="Bonuses & Modifiers" onHide={() => hidePanel('bonuses')} />
             </div>
             <BonusesPanel character={c} derived={d} />
@@ -2208,7 +2209,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span
+                      {sheetEditMode && (<span
                         onMouseDown={(e) => {
                           e.stopPropagation();
                           sideOrder.armDrag('defenses');
@@ -2217,7 +2218,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                         title="Drag to reorder panel"
                       >
                         <GripVertical className="h-3.5 w-3.5" />
-                      </span>
+                      </span>)}
                       <span className="text-[0.68rem] text-ink-faded">
                         {isDefCollapsed ? 'Expand' : 'Minimize'}
                       </span>
@@ -2421,7 +2422,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                       )}
                     </div>
                     <div className="flex items-center gap-1.5">
-                      <span
+                      {sheetEditMode && (<span
                         onMouseDown={(e) => {
                           e.stopPropagation();
                           sideOrder.armDrag('proficiencies');
@@ -2430,7 +2431,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                         title="Drag to reorder panel"
                       >
                         <GripVertical className="h-3.5 w-3.5" />
-                      </span>
+                      </span>)}
                       <span className="text-[0.68rem] text-ink-faded">
                         {isProfsCollapsed ? 'Expand' : 'Minimize'}
                       </span>

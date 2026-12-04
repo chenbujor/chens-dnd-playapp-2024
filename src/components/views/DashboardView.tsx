@@ -180,6 +180,7 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
         'spell-slots',
       ],
     },
+    sheetEditMode,
   );
   const DASH_PANEL_LABELS: Record<string, string> = {
     skills: 'Skills',
@@ -224,13 +225,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('skills')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 Skills
               </h3>
               <div className="flex items-center gap-1.5">
@@ -320,13 +321,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('hp')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Heart className="h-3.5 w-3.5" /> Hit Points
               </h3>
               <HidePanelButton label="Hit Points" onHide={() => hidePanel('hp')} />
@@ -458,13 +459,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('abilities')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Shield className="h-3.5 w-3.5" /> Ability Scores &amp; Saving Throws
               </h3>
               <div className="flex items-center gap-2">
@@ -733,13 +734,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('action-summary')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Swords className="h-3.5 w-3.5" /> Action Economy
               </h3>
               <HidePanelButton label="Action Economy Summary" onHide={() => hidePanel('action-summary')} />
@@ -772,13 +773,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('attacks')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Swords className="h-3.5 w-3.5" /> Attacks
               </h3>
               <HidePanelButton label="Attacks" onHide={() => hidePanel('attacks')} />
@@ -896,13 +897,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
         >
           <div className="relative z-10">
             <div className="flex items-center justify-between mb-1">
-              <span
+              {sheetEditMode && (<span
                 onMouseDown={() => layout.armDrag('quick-stats')}
                 className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                 title="Drag to move or reorder"
               >
                 <GripVertical className="h-3.5 w-3.5" />
-              </span>
+              </span>)}
               <HidePanelButton label="AC / Init / Speed / PB" onHide={() => hidePanel('quick-stats')} />
             </div>
             <div className="grid grid-cols-2 gap-2 text-center">
@@ -1009,13 +1010,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('concentration')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Sparkles className="h-3.5 w-3.5" /> Concentration
               </h3>
               <HidePanelButton label="Concentration & Inspiration" onHide={() => hidePanel('concentration')} />
@@ -1062,13 +1063,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-1.5">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('timers')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Timer className="h-3.5 w-3.5" /> Round Timers
               </h3>
               <div className="flex items-center gap-1">
@@ -1170,13 +1171,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('exhaustion')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <FlameKindling className="h-3.5 w-3.5" /> Exhaustion
               </h3>
               <HidePanelButton label="Exhaustion" onHide={() => hidePanel('exhaustion')} />
@@ -1204,13 +1205,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           >
             <div className="relative z-10">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('death-saves')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 Death Saves
               </h3>
               <div className="ink-divider my-1.5" />
@@ -1238,13 +1239,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('resources')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Zap className="h-3.5 w-3.5" /> Special Resources
               </h3>
               <div className="flex items-center gap-1.5">
@@ -1452,13 +1453,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
           <div className="relative z-10">
             <div className="flex items-center justify-between gap-2">
               <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                <span
+                {sheetEditMode && (<span
                   onMouseDown={() => layout.armDrag('custom-trackers')}
                   className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                   title="Drag to move or reorder"
                 >
                   <GripVertical className="h-3.5 w-3.5" />
-                </span>
+                </span>)}
                 <Dices className="h-3.5 w-3.5" /> Custom Stats &amp; Dice
               </h3>
               <div className="flex items-center gap-1.5">
@@ -1678,13 +1679,13 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
             <div className="relative z-10">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="font-display text-sm text-oxblood-deep flex items-center gap-1.5">
-                  <span
+                  {sheetEditMode && (<span
                     onMouseDown={() => layout.armDrag('spell-slots')}
                     className="cursor-grab active:cursor-grabbing text-ink-faded hover:text-oxblood-deep select-none"
                     title="Drag to move or reorder"
                   >
                     <GripVertical className="h-3.5 w-3.5" />
-                  </span>
+                  </span>)}
                   Spell Slots
                 </h3>
                 <HidePanelButton label="Spell Slots" onHide={() => hidePanel('spell-slots')} />
