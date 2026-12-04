@@ -1748,10 +1748,18 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
     const tailSlot = dropSlot(ids.length);
     if (tailSlot) nodes.push(tailSlot);
 
+    const colOrderClass =
+      col === 'center'
+        ? 'order-1 lg:order-2'
+        : col === 'left'
+        ? 'order-2 lg:order-1'
+        : 'order-3';
+
     return (
       <div
         className={cn(
           'flex flex-col gap-2 min-w-0',
+          colOrderClass,
           layout.draggedId && !hasVisible && 'min-h-[80px]',
         )}
         {...layout.getColumnDragProps(col)}

@@ -79,42 +79,42 @@ const Library = () => {
   return (
     <div className="min-h-screen">
       <header className="border-b border-ink/20 bg-gradient-aged">
-        <div className="container py-10">
-          <div className="flex flex-col items-center gap-2 text-center">
-            <Sparkles className="h-7 w-7 text-oxblood-deep" />
-            <h1 className="font-display text-5xl font-bold text-ink tracking-wide">
+        <div className="container py-5 sm:py-10">
+          <div className="flex flex-col items-center gap-1.5 sm:gap-2 text-center">
+            <Sparkles className="h-6 w-6 sm:h-7 sm:w-7 text-oxblood-deep" />
+            <h1 className="font-display text-2xl sm:text-5xl font-bold text-ink tracking-wide leading-tight">
               Chen's D&amp;D Playapp 2024
             </h1>
-            <p className="font-script text-lg italic text-ink-faded">
+            <p className="font-script text-sm sm:text-lg italic text-ink-faded">
               A personal vault of heroes &amp; homebrew — D&amp;D 2024 character manager
             </p>
           </div>
         </div>
       </header>
 
-      <main className="container py-10 space-y-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="font-display text-2xl text-ink">Your Characters</h2>
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={handleCreate} className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep">
+      <main className="container py-5 sm:py-10 space-y-5 sm:space-y-8">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3">
+          <h2 className="font-display text-xl sm:text-2xl text-ink">Your Characters</h2>
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+            <Button onClick={handleCreate} className="col-span-2 sm:col-span-1 bg-oxblood text-primary-foreground hover:bg-oxblood-deep">
               <Plus className="mr-1.5 h-4 w-4" /> New Character
             </Button>
-            <Link to="/library">
-              <Button variant="outline" className="border-ink/40 bg-parchment-light hover:bg-secondary">
+            <Link to="/library" className="w-full sm:w-auto">
+              <Button variant="outline" className="w-full sm:w-auto border-ink/40 bg-parchment-light hover:bg-secondary">
                 <BookMarked className="mr-1.5 h-4 w-4" /> Codex Library
               </Button>
             </Link>
             <Button
               variant="outline"
               onClick={handleOpenVaultTransfer}
-              className="border-oxblood/50 bg-parchment-light text-oxblood-deep hover:bg-oxblood/10"
+              className="w-full sm:w-auto border-oxblood/50 bg-parchment-light text-oxblood-deep hover:bg-oxblood/10"
             >
               <Share2 className="mr-1.5 h-4 w-4" /> Sync &amp; Transfer
             </Button>
             <Button
               variant="outline"
               onClick={() => setConsoleOpen(true)}
-              className="border-ink/40 bg-parchment-light hover:bg-secondary font-mono text-xs"
+              className="w-full sm:w-auto border-ink/40 bg-parchment-light hover:bg-secondary font-mono text-xs"
               title="Open Codex Command Prompt (Ctrl+`)"
             >
               <Terminal className="mr-1.5 h-4 w-4" /> Console
@@ -122,7 +122,7 @@ const Library = () => {
             <Button
               variant="outline"
               onClick={handleQuickBackup}
-              className="border-ink/40 bg-parchment-light hover:bg-secondary"
+              className="w-full sm:w-auto border-ink/40 bg-parchment-light hover:bg-secondary"
               title="1-click download of characters + Codex Library"
             >
               <Download className="mr-1.5 h-4 w-4" /> Quick Backup

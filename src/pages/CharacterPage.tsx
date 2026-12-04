@@ -81,6 +81,7 @@ const CharacterPage = () => {
   const [backgroundDialogOpen, setBackgroundDialogOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
   const [headerMinimized, setHeaderMinimized] = useState<boolean>(() => {
     try {
       return localStorage.getItem('codex-header-minimized') === '1';
@@ -184,7 +185,218 @@ const CharacterPage = () => {
   return (
     <div className="min-h-screen pb-12">
       <header className="sticky top-0 z-30 border-b border-ink/20 bg-parchment/95 backdrop-blur">
-        <div className={cn('container', headerMinimized ? 'py-1.5 space-y-1.5' : 'py-3 space-y-3')}>
+        {/* Compact Mobile Header (< 640px) */}
+        <div className="container py-1.5 space-y-1.5 sm:hidden">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Link
+              to="/"
+              aria-label="Back to Vault"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-ink/25 bg-parchment-light text-ink-faded active:bg-secondary"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </Link>
+            <button
+              type="button"
+              onClick={() => setMobileDetailsOpen((o) => !o)}
+              className="flex-1 min-w-0 text-left px-1 py-0.5 rounded-sm active:bg-secondary/60"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="font-display text-base font-bold text-ink truncate">
+                  {character.name}
+                </span>
+                <span className="shrink-0 rounded bg-oxblood/15 px-1.5 py-0.2 text-[0.65rem] font-display font-semibold text-oxblood-deep">
+                  Lv {character.level}
+                </span>
+                {mobileDetailsOpen ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-ink-faded" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-ink-faded" />
+                )}
+              </div>
+              <div className="text-[0.68rem] italic text-ink-faded truncate leading-tight">
+                {character.species} {cls?.name}
+                {character.background ? ` · ${character.background}` : ''}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTransferOpen(true)}
+              aria-label="Sync & Transfer"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-ink/25 bg-parchment-light text-ink-faded active:bg-secondary"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+            </button>
+            {editModeButton(true)}
+          </div>
+
+          {mobileDetailsOpen && (
+            <div className="rounded-sm border border-ink/25 bg-parchment-light/90 p-2 space-y-2 text-xs">
+              {sheetEditMode && (
+                <div className="flex gap-1.5">
+                  <Input
+                    value={character.name}
+                    onChange={(e) => updateCharacter(character.id, { name: e.target.value })}
+                    className="h-8 flex-1 font-display text-sm bg-parchment border-oxblood/40 px-2"
+                    placeholder="Character name"
+                  />
+                  <Input
+                    value={character.alignment ?? ''}
+                    onChange={(e) => updateCharacter(character.id, { alignment: e.target.value })}
+                    placeholder="Alignment"
+                    className="h-8 w-28 text-xs bg-parchment border-ink/35 px-2"
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setClassDialogMode('browse');
+                    setClassDialogOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-sm border border-ink/35 bg-parchment px-2 py-1 text-xs font-display text-ink"
+                >
+                  <Swords className="h-3 w-3 text-oxblood-deep" />
+                  <span>{cls?.name || 'Class'}</span>
+                </button>
+                {(cls?.subclasses?.length ?? 0) > 0 && (() => {
+                  const activeSub = cls?.subclasses?.find((s) => s.id === character.subclassId);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => setSubclassDialogOpen(true)}
+                      className={cn(
+                        'inline-flex items-center gap-1 rounded-sm border px-2 py-1 text-xs font-display',
+                        character.level >= 3 && !character.subclassId
+                          ? 'border-oxblood bg-oxblood text-primary-foreground font-semibold'
+                          : 'border-ink/35 bg-parchment text-ink',
+                      )}
+                    >
+                      <Shield className="h-3 w-3" />
+                      <span>{activeSub ? activeSub.name : character.level >= 3 ? '+ Subclass' : 'Subclass (L3)'}</span>
+                    </button>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={() => setSpeciesDialogOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-sm border border-ink/35 bg-parchment px-2 py-1 text-xs font-display text-ink"
+                >
+                  <Leaf className="h-3 w-3 text-forest" />
+                  <span>{character.species || 'Species'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBackgroundDialogOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-sm border border-ink/35 bg-parchment px-2 py-1 text-xs font-display text-ink"
+                >
+                  <Compass className="h-3 w-3 text-oxblood-deep" />
+                  <span>{character.background || 'Background'}</span>
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-ink/15">
+                <div className="flex items-center gap-1 rounded-sm border border-oxblood/30 bg-parchment px-1.5 py-0.5">
+                  <button
+                    aria-label="Level down"
+                    disabled={character.level <= 0}
+                    onClick={() => updateCharacter(character.id, { level: Math.max(0, character.level - 1) })}
+                    className="rounded p-1 text-ink/70 disabled:opacity-35"
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                  <span className="font-display text-xs px-1 text-ink">Lv {character.level}</span>
+                  <button
+                    aria-label="Level up"
+                    disabled={character.level >= 20}
+                    onClick={() => updateCharacter(character.id, { level: Math.min(20, character.level + 1) })}
+                    className="rounded p-1 text-ink/70 disabled:opacity-35"
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <RestControls character={character} derived={derived} />
+                <button
+                  type="button"
+                  onClick={() => setConsoleOpen(true)}
+                  className="inline-flex items-center gap-1 rounded border border-ink/30 bg-parchment px-2 py-1 text-xs font-mono text-ink-faded"
+                >
+                  <Terminal className="h-3 w-3" /> Console
+                </button>
+              </div>
+
+              {sheetEditMode && (
+                <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-oxblood/25">
+                  <div className="inline-flex items-center rounded-sm border border-ink/35 bg-parchment p-0.5 text-[0.68rem] font-display">
+                    <button
+                      type="button"
+                      onClick={() => setEditSaveToLibrary(false)}
+                      className={cn(
+                        'rounded-sm px-2 py-0.5',
+                        !editSaveToLibrary ? 'bg-ink text-parchment font-semibold' : 'text-ink-faded',
+                      )}
+                    >
+                      Keep Local
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditSaveToLibrary(true)}
+                      className={cn(
+                        'rounded-sm px-2 py-0.5 inline-flex items-center gap-1',
+                        editSaveToLibrary ? 'bg-royal text-primary-foreground font-semibold' : 'text-ink-faded',
+                      )}
+                    >
+                      <BookMarked className="h-3 w-3" /> Library
+                    </button>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditOpen(true)}
+                    className="h-7 px-2 text-xs border-oxblood/50 bg-parchment text-oxblood-deep font-display"
+                  >
+                    Identity &amp; Core Stats
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Single-row horizontal swipeable tabs on mobile */}
+          <nav className="flex flex-nowrap gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            {tabs.map((t) => (
+              <button
+                key={t.key}
+                onClick={() => setView(t.key)}
+                className={cn(
+                  'shrink-0 inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-display transition-colors',
+                  view === t.key
+                    ? 'bg-oxblood text-primary-foreground font-semibold shadow-sm'
+                    : 'bg-parchment-dark/40 text-ink-faded active:bg-secondary',
+                )}
+              >
+                <span>{t.label}</span>
+                {t.badge && t.badge > 0 ? (
+                  <span
+                    className={cn(
+                      'rounded-full px-1.5 py-0.2 text-[0.62rem] font-sans font-semibold',
+                      view === t.key
+                        ? 'bg-primary-foreground text-oxblood-deep'
+                        : 'bg-oxblood text-primary-foreground',
+                    )}
+                  >
+                    {t.badge}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </nav>
+        </div>
+
+        {/* Full Desktop Header (>= 640px — unchanged) */}
+        <div className={cn('hidden sm:block container', headerMinimized ? 'py-1.5 space-y-1.5' : 'py-3 space-y-3')}>
           {!headerMinimized && (
           <div className="flex flex-wrap items-center gap-3">
             <Link to="/" className="flex items-center gap-1 text-sm text-ink-faded hover:text-oxblood-deep">

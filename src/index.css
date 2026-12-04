@@ -111,6 +111,7 @@
 
   html, body, #root {
     min-height: 100vh;
+    overflow-x: clip;
   }
 
   body {
@@ -225,5 +226,13 @@
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: hsl(40 50% 95%);
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 }
