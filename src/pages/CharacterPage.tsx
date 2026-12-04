@@ -8,6 +8,7 @@ import {
   ChevronUp,
   ChevronDown,
   Compass,
+  Layers,
   Leaf,
   Pencil,
   Share2,
@@ -35,6 +36,7 @@ import { SpeciesPickerDialog } from '@/components/SpeciesPickerDialog';
 import { ClassPickerDialog } from '@/components/ClassPickerDialog';
 import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
+import { CharacterSourcesDialog } from '@/components/CharacterSourcesDialog';
 import { cn } from '@/lib/utils';
 
 type ViewKey = 'dashboard' | 'features' | 'equipment' | 'grimoire' | 'actions' | 'notes' | 'classic';
@@ -81,6 +83,7 @@ const CharacterPage = () => {
   const [backgroundDialogOpen, setBackgroundDialogOpen] = useState(false);
   const [transferOpen, setTransferOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [mobileDetailsOpen, setMobileDetailsOpen] = useState(false);
   const [headerMinimized, setHeaderMinimized] = useState<boolean>(() => {
     try {
@@ -319,6 +322,13 @@ const CharacterPage = () => {
                 <RestControls character={character} derived={derived} />
                 <button
                   type="button"
+                  onClick={() => setSourcesOpen(true)}
+                  className="inline-flex items-center gap-1 rounded border border-ink/30 bg-parchment px-2 py-1 text-xs font-display text-ink-faded"
+                >
+                  <Layers className="h-3 w-3 text-oxblood-deep" /> Sources
+                </button>
+                <button
+                  type="button"
                   onClick={() => setConsoleOpen(true)}
                   className="inline-flex items-center gap-1 rounded border border-ink/30 bg-parchment px-2 py-1 text-xs font-mono text-ink-faded"
                 >
@@ -504,6 +514,14 @@ const CharacterPage = () => {
                   className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-ink-faded hover:bg-secondary hover:text-oxblood-deep"
                 >
                   <Share2 className="h-3 w-3" /> Share / Transfer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSourcesOpen(true)}
+                  title="Choose enabled Source Packs & priority order for this character (e.g. 2024 SRD, 2014 5e, House Rules)"
+                  className="inline-flex items-center gap-1 rounded border border-ink/30 bg-parchment-light px-1.5 py-0.5 text-xs font-display text-ink-faded hover:bg-secondary hover:text-oxblood-deep"
+                >
+                  <Layers className="h-3 w-3" /> Sources
                 </button>
                 <button
                   type="button"
@@ -830,6 +848,12 @@ const CharacterPage = () => {
         open={consoleOpen}
         onOpenChange={setConsoleOpen}
         activeCharacterId={character.id}
+      />
+
+      <CharacterSourcesDialog
+        open={sourcesOpen}
+        onOpenChange={setSourcesOpen}
+        character={character}
       />
     </div>
   );

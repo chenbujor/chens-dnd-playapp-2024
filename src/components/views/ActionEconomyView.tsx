@@ -35,6 +35,7 @@ import {
 import { cn } from '@/lib/utils';
 import { moveItemToTarget } from '@/lib/masonryLayout';
 import { startTouchHoldDrag } from '@/lib/useSectionOrder';
+import { filterLibraryBySources, getEntrySource } from '@/lib/sources';
 import { useAppStore } from '@/lib/store';
 import { SheetCreatorDialog } from '@/components/SheetCreatorDialog';
 import { HiddenPanelsBar, HidePanelButton, useHiddenPanels } from '@/components/HiddenPanelsBar';
@@ -73,6 +74,7 @@ interface Entry {
   name: string;
   sourceKey: SourceKey;
   source: string;
+  sourcePack?: string;
   hoverSource?: GrantSourceHoverInfo | null;
   detail?: string;
   description?: string;
@@ -222,11 +224,13 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
 
   const buckets: Record<Slot, Entry[]> = { action: [], bonus: [], reaction: [], free: [] };
 
-  // Basic actions — sourced from the Library (with Unarmed Strike upgraded by Martial Arts / Dazzling Footwork / Tavern Brawler / Unarmed Fighting)
-  for (const rawBa of basicActions ?? []) {
+  // Basic actions — sourced from the Library, filtered by character's enabledSources (or all when "Show sources" is ticked in Edit Mode)
+  const visibleBasicActions = filterLibraryBySources(basicActions, 'basicActions', c, sheetEditMode && showSources);
+  for (const rawBa of visibleBasicActions) {
     if (rawBa.slot !== 'action' && rawBa.slot !== 'bonus' && rawBa.slot !== 'reaction' && rawBa.slot !== 'free') continue;
     const localBa = c.basicActionOverrides?.[rawBa.id];
     const a = localBa ? { ...rawBa, ...localBa } : rawBa;
+    const baSourcePack = getEntrySource(rawBa, 'basicActions');
     if (a.id === 'ba-unarmed' || a.name.toLowerCase() === 'unarmed strike') {
       const ua = d.combatBuffs.unarmedStrike;
       const abMod = abilityMod(d.effectiveAbilities[ua.ability]);
@@ -249,6 +253,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         key: `basic:${a.id}`,
         name: a.name,
         sourceKey: 'basic',
+        sourcePack: baSourcePack,
         source: ua.source
           ? `Basic Action · buffed by ${ua.source}${uaHover?.subFeatureTitle ? ` (${uaHover.subFeatureTitle})` : ''}`
           : localBa
@@ -267,6 +272,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       key: `basic:${a.id}`,
       name: a.name,
       sourceKey: 'basic',
+      sourcePack: baSourcePack,
       source: localBa ? 'Basic Action (Local Override)' : 'Basic Action (Library)',
       meta: a.meta,
       description: a.description,
@@ -752,6 +758,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   const [liveSlotOrder, setLiveSlotOrder] = useState<Slot[] | null>(null);
 
   const [dragArmedEntryKey, setDragArmedEntryKey] = useState<string | null>(null);
+  const [showSources, setShowSources] = useState(false);
   const [draggedEntry, setDraggedEntry] = useState<{ slot: Slot; key: string } | null>(null);
   const [liveEntryOrder, setLiveEntryOrder] = useState<string[] | null>(null);
 
@@ -924,6 +931,20 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
           >
             Fold Sections
           </Button>
+          {sheetEditMode && (
+            <label
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-sm border border-oxblood/40 bg-parchment-light text-xs font-display text-oxblood-deep cursor-pointer select-none"
+              title="Show Source Pack badges (e.g. 2024 SRD, 2014 5e, Homebrew) and display basic actions from all sources"
+            >
+              <input
+                type="checkbox"
+                checked={showSources}
+                onChange={(ev) => setShowSources(ev.target.checked)}
+                className="accent-oxblood"
+              />
+              <span>Show sources</span>
+            </label>
+          )}
           <SheetCreatorDialog
             characterId={c.id}
             mode="action"
@@ -1007,7 +1028,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         {(liveSlotOrder ?? orderedSlots).filter((slot) => !isHidden(slot)).map((slot) => {
           const active = filters[slot];
           const fullSorted = sortSlotEntries(slot, buckets[slot]);
-          const filteredSorted = fullSorted.filter((e) => active.has(e.sourceKey));
+          const filteredSorted = fullSorted.filter((e) => active.has(e.sourceKey) && !isHidden(`entry:${e.key}`));
           const entries =
             draggedEntry?.slot === slot && liveEntryOrder
               ? liveEntryOrder
@@ -1322,10 +1343,15 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                                     onClick={() => toggleEntryCollapsed(e.key)}
                                     className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 cursor-pointer select-none"
                                   >
-                                    <div className="flex items-center gap-1.5 min-w-0">
+                                    <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                                       <span className="font-display text-sm text-ink leading-snug break-words">
                                         {e.name}
                                       </span>
+                                      {sheetEditMode && showSources && (e.sourcePack || e.source) && (
+                                        <span className="rounded-full border border-oxblood/35 bg-oxblood/10 px-1.5 py-0.2 text-[0.6rem] font-display text-oxblood-deep flex-shrink-0">
+                                          {e.sourcePack || e.source}
+                                        </span>
+                                      )}
                                       {isEntryDragging && (
                                         <span className="rounded-sm bg-oxblood px-1 py-0.2 text-[0.55rem] font-display uppercase text-primary-foreground flex-shrink-0">
                                           Drop
@@ -1336,6 +1362,14 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                                       {e.detail && (
                                         <span className="font-display text-[0.72rem] text-ink leading-snug">
                                           {e.detail}
+                                        </span>
+                                      )}
+                                      {sheetEditMode && (
+                                        <span onClick={(ev) => ev.stopPropagation()}>
+                                          <HidePanelButton
+                                            label={e.name}
+                                            onHide={() => hidePanel(`entry:${e.key}`)}
+                                          />
                                         </span>
                                       )}
                                       {e.customActionId && e.rawCustomAction && (
@@ -1599,8 +1633,19 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       </div>
       <HiddenPanelsBar
         items={hiddenList
-          .filter((id) => id in ACTION_PANEL_LABELS)
-          .map((id) => ({ id, label: ACTION_PANEL_LABELS[id] }))}
+          .map((id) => {
+            if (id in ACTION_PANEL_LABELS) return { id, label: ACTION_PANEL_LABELS[id] };
+            if (id.startsWith('entry:')) {
+              const entryKey = id.slice('entry:'.length);
+              for (const s of ALL_SLOTS) {
+                const found = buckets[s].find((e) => e.key === entryKey);
+                if (found) return { id, label: `${found.name}${found.sourcePack ? ` (${found.sourcePack})` : ''}` };
+              }
+              return { id, label: entryKey };
+            }
+            return null;
+          })
+          .filter((x): x is { id: string; label: string } => x !== null)}
         onUnhide={unhidePanel}
         onShowAll={showAll}
       />

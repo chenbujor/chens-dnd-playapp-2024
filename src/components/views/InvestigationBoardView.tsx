@@ -3493,18 +3493,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                         >
                           <ChevronRight className="h-3 w-3" />
                         </button>
-                        <button
-                          type="button"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleGroupDeckMode(node.id);
-                          }}
-                          className="rounded p-0.5 text-parchment/85 hover:text-gold hover:bg-parchment/15"
-                          title="Switch Deck to vertical Group Stack"
-                        >
-                          <Users className="h-3 w-3" />
-                        </button>
                         {sheetEditMode && (
                           <>
                             <button
@@ -3697,19 +3685,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                       </div>
                       <div className="flex items-center gap-0.5 shrink-0">
                         {node.isGroup && (
-                          <>
-                            <button
-                              type="button"
-                              onPointerDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleGroupDeckMode(node.id);
-                              }}
-                              className="rounded p-0.5 text-parchment/80 hover:text-gold"
-                              title="Switch Group Stack to scrollable Card Deck"
-                            >
-                              <Layers className="h-3 w-3" />
-                            </button>
                             <button
                               type="button"
                               onPointerDown={(e) => e.stopPropagation()}
@@ -3731,7 +3706,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                                 <ChevronDown className="h-3 w-3" />
                               )}
                             </button>
-                          </>
                         )}
                         {sheetEditMode && (
                           <>

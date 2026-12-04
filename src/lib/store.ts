@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { getEntrySource } from './sources';
 import type {
   Character,
   AbilityKey,
@@ -2309,20 +2310,23 @@ export const useAppStore = create<AppState>()(
       // ----- Library CRUD ----------------------------------------------
       addLibraryEntry: (category, entry) => {
         const id = (entry as any).id || uid();
+        const incomingWithId = { ...(entry as any), id };
+        const incomingSource = getEntrySource(incomingWithId, category).toLowerCase();
         set((s) => {
           const list = ((s.library[category] as any[]) ?? []).slice();
-          // Avoid exact duplicate names if saving from sheet; update if identical name exists
+          // Only overwrite if same id OR same (name + sourcePack) so different Source Packs (e.g. 2014 5e vs 2024 SRD) coexist cleanly
           const existingIdx = list.findIndex(
             (e) =>
               e.id === id ||
               (e.name &&
-                (entry as any).name &&
-                e.name.trim().toLowerCase() === (entry as any).name.trim().toLowerCase()),
+                incomingWithId.name &&
+                e.name.trim().toLowerCase() === incomingWithId.name.trim().toLowerCase() &&
+                getEntrySource(e, category).toLowerCase() === incomingSource),
           );
           if (existingIdx >= 0) {
-            list[existingIdx] = { ...list[existingIdx], ...(entry as any), id: list[existingIdx].id };
+            list[existingIdx] = { ...list[existingIdx], ...incomingWithId, id: list[existingIdx].id };
           } else {
-            list.push({ ...(entry as any), id });
+            list.push(incomingWithId);
           }
           const nextLib = { ...s.library, [category]: list } as Library;
           return { library: nextLib };
@@ -2427,6 +2431,7 @@ export const useAppStore = create<AppState>()(
           primaryAbility: entry?.primaryAbility ?? ['str'],
           saves: entry?.saves ?? ['str', 'con'],
           builtin: false,
+          ...(entry?.sourcePack ? { sourcePack: entry.sourcePack } : {}),
           ...(entry?.resources?.length ? { resources: entry.resources } : {}),
           features: entry?.features ?? [],
           subclasses: entry?.subclasses ?? [],

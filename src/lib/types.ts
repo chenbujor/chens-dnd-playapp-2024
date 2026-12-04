@@ -157,6 +157,8 @@ export interface CharacterFeature {
   sourceRef?: string;
   /** True when the player manually edited this feature on their sheet ("Keep Local"), preventing auto-sync from overwriting their custom text/grants. */
   localOverride?: boolean;
+  /** Source Pack tag (e.g. '2024 SRD', '2014 5e', 'Homebrew', 'House Rules') */
+  sourcePack?: string;
 }
 
 export interface SpellLinkedSource {
@@ -191,6 +193,8 @@ export interface SpellEntry {
   freeUses?: GrantUses;
   /** Optional unique/special resource cost consumed when casting this spell */
   resourceCost?: ResourceCost;
+  /** Source Pack tag (e.g. '2024 SRD', '2014 5e', 'Homebrew', 'House Rules') */
+  sourcePack?: string;
 }
 
 export interface WeaponMastery {
@@ -255,6 +259,8 @@ export interface InventoryItem {
   rechargeFormula?: string;
   /** True when this item was added from the character's Background starting equipment (Option A). */
   fromBackground?: boolean;
+  /** Source Pack tag (e.g. '2024 SRD', '2014 5e', 'Homebrew', 'House Rules') */
+  sourcePack?: string;
 }
 
 // =====================================================================
@@ -599,6 +605,8 @@ export interface Character {
   roundTimers?: RoundTimer[];
   /** Custom homebrew stats (e.g. Divination Rating) and scalable custom dice (e.g. Manipulation Dice) */
   customTrackers?: CustomTrackerDef[];
+  /** Ordered list of enabled Source Packs for this character (earlier = higher priority). Default: ['Homebrew', '2024 SRD'] */
+  enabledSources?: string[];
   uiPrefs?: {
     featuresCollapsedGroups?: SourceType[];
     featuresCollapsedIds?: string[];
@@ -645,6 +653,7 @@ export interface GlossaryTerm {
   name: string;
   description: string;
   aliases?: string[];
+  sourcePack?: string;
 }
 
 export interface SubclassEntry {
@@ -652,6 +661,7 @@ export interface SubclassEntry {
   name: string;
   description?: string;
   builtin?: boolean;
+  sourcePack?: string;
   features: CharacterFeature[];
   caster?: CasterType;
 }
@@ -664,6 +674,7 @@ export interface ClassEntry {
   primaryAbility: AbilityKey[];
   saves: AbilityKey[];
   builtin?: boolean;
+  sourcePack?: string;
   /** Unique class-specific resource pools (e.g. Aether Points, Grit, Blood Dice) with formula or level-table scaling */
   resources?: ClassResourceDef[];
   /** Class-specific custom stats & custom dice (e.g. Divination Rating, Manipulation Dice) */
@@ -682,6 +693,7 @@ export interface SpeciesEntry {
   darkvision?: number;
   features: CharacterFeature[];
   builtin?: boolean;
+  sourcePack?: string;
 }
 
 export interface BackgroundEquipmentItem {
@@ -727,6 +739,7 @@ export interface BackgroundEntry {
   equipmentOptionB?: BackgroundEquipmentOption;
   features: CharacterFeature[];
   builtin?: boolean;
+  sourcePack?: string;
 }
 
 export interface BasicActionEntry {
@@ -736,6 +749,7 @@ export interface BasicActionEntry {
   description: string;
   meta?: string;
   builtin?: boolean;
+  sourcePack?: string;
 }
 
 export interface Library {

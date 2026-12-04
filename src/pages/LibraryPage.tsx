@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useState, useMemo, useCallback } from 'react';
+import { createContext, useContext, useState, useMemo, useCallback } from 'react';
 
 function usePersistedSet(storageKey: string): [Set<string>, (next: Set<string> | ((prev: Set<string>) => Set<string>)) => void] {
   const [setState, setSetState] = useState<Set<string>>(() => {
@@ -94,7 +94,15 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useAppStore, uid } from '@/lib/store';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { useAppStore, uid, downloadJson } from '@/lib/store';
+import {
+  DEFAULT_SRD_SOURCE,
+  DEFAULT_HOMEBREW_SOURCE,
+  getAllLibrarySources,
+  getEntrySource,
+  exportSourcePackJson,
+} from '@/lib/sources';
 import { SmartInput, SmartTextarea } from '@/components/SmartText';
 import { GrantsEditor } from '@/components/GrantsEditor';
 import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCostPicker';
@@ -133,12 +141,259 @@ const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'glossary', label: 'Glossary', icon: BookMarked },
 ];
 
+interface LibrarySourceCtx {
+  sourceFilter: string; // 'ALL' or specific sourcePack name
+  allSources: string[];
+  matchesSource: (entry: { id: string; name: string; sourcePack?: string; builtin?: boolean }, category: keyof import('@/lib/types').Library) => boolean;
+}
+
+const LibrarySourceContext = createContext<LibrarySourceCtx>({
+  sourceFilter: 'ALL',
+  allSources: [DEFAULT_SRD_SOURCE, DEFAULT_HOMEBREW_SOURCE],
+  matchesSource: () => true,
+});
+
+const useLibrarySource = () => useContext(LibrarySourceContext);
+
 const LibraryPage = () => {
   const [tab, setTab] = useState<TabKey>('classes');
   const [transferOpen, setTransferOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const library = useAppStore((s) => s.library);
+  const updateLibraryEntry = useAppStore((s) => s.updateLibraryEntry);
+  const removeLibraryEntry = useAppStore((s) => s.removeLibraryEntry);
+  const updateClass = useAppStore((s) => s.updateClass);
+  const removeClass = useAppStore((s) => s.removeClass);
+  const characters = useAppStore((s) => s.characters);
+  const updateCharacter = useAppStore((s) => s.updateCharacter);
+
+  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+  const [customSourceNames, setCustomSourceNames] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('codex-custom-sources');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [hiddenSources, setHiddenSources] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('codex-hidden-sources');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [newSourceName, setNewSourceName] = useState('');
+  const [deleteSourceTarget, setDeleteSourceTarget] = useState<string | null>(null);
+  const [organizerOpen, setOrganizerOpen] = useState(false);
+  const [orgSearch, setOrgSearch] = useState('');
+  const [orgCategory, setOrgCategory] = useState<'all' | TabKey>('all');
+  const [orgSourceFilter, setOrgSourceFilter] = useState<string>('ALL');
+  const [orgOnlyNonSrd, setOrgOnlyNonSrd] = useState(true);
+  const [orgSelectedKeys, setOrgSelectedKeys] = useState<Set<string>>(new Set());
+  const [bulkTargetSource, setBulkTargetSource] = useState<string>(DEFAULT_HOMEBREW_SOURCE);
+
+  const allSources = useMemo(() => {
+    const hiddenSet = new Set(hiddenSources.map((s) => s.toLowerCase()));
+    const set = new Set<string>([...getAllLibrarySources(library), ...customSourceNames]);
+    return Array.from(set).filter((s) => {
+      if (s === DEFAULT_SRD_SOURCE || s === DEFAULT_HOMEBREW_SOURCE) return true;
+      return !hiddenSet.has(s.toLowerCase());
+    });
+  }, [library, customSourceNames, hiddenSources]);
+
+  const handleAddSourcePack = () => {
+    const trimmed = newSourceName.trim();
+    if (!trimmed) return;
+    // Un-hide if previously deleted
+    if (hiddenSources.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      const nextHidden = hiddenSources.filter((s) => s.toLowerCase() !== trimmed.toLowerCase());
+      setHiddenSources(nextHidden);
+      try { localStorage.setItem('codex-hidden-sources', JSON.stringify(nextHidden)); } catch { /* ignore */ }
+    }
+    if (!allSources.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+      const next = [...customSourceNames, trimmed];
+      setCustomSourceNames(next);
+      try {
+        localStorage.setItem('codex-custom-sources', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+    }
+    setBulkTargetSource(trimmed);
+    setNewSourceName('');
+    toast.success(`Added source pack "${trimmed}"`);
+  };
+
+  const countEntriesInSource = useCallback(
+    (srcName: string) => {
+      const want = srcName.trim().toLowerCase();
+      const cats: { key: TabKey; items: { id: string; name: string; sourcePack?: string; builtin?: boolean }[] }[] = [
+        { key: 'classes', items: library.classes ?? [] },
+        { key: 'species', items: library.species ?? [] },
+        { key: 'backgrounds', items: library.backgrounds ?? [] },
+        { key: 'features', items: library.features ?? [] },
+        { key: 'spells', items: library.spells ?? [] },
+        { key: 'items', items: library.items ?? [] },
+        { key: 'basicActions', items: library.basicActions ?? [] },
+        { key: 'glossary', items: library.glossary ?? [] },
+      ];
+      let total = 0;
+      for (const c of cats) {
+        for (const it of c.items) {
+          if (getEntrySource(it, c.key).toLowerCase() === want) total++;
+        }
+      }
+      return total;
+    },
+    [library],
+  );
+
+  const handleConfirmDeleteSource = (mode: 'move' | 'delete') => {
+    if (!deleteSourceTarget) return;
+    const target = deleteSourceTarget;
+    const want = target.trim().toLowerCase();
+    const cats: { key: TabKey; items: { id: string; name: string; sourcePack?: string; builtin?: boolean }[] }[] = [
+      { key: 'classes', items: library.classes ?? [] },
+      { key: 'species', items: library.species ?? [] },
+      { key: 'backgrounds', items: library.backgrounds ?? [] },
+      { key: 'features', items: library.features ?? [] },
+      { key: 'spells', items: library.spells ?? [] },
+      { key: 'items', items: library.items ?? [] },
+      { key: 'basicActions', items: library.basicActions ?? [] },
+      { key: 'glossary', items: library.glossary ?? [] },
+    ];
+
+    let affected = 0;
+    for (const c of cats) {
+      for (const it of c.items) {
+        if (getEntrySource(it, c.key).toLowerCase() !== want) continue;
+        affected++;
+        if (mode === 'move') {
+          setEntrySourcePack(c.key, it.id, DEFAULT_HOMEBREW_SOURCE);
+        } else {
+          if (c.key === 'classes') removeClass(it.id);
+          else removeLibraryEntry(c.key as Exclude<TabKey, 'classes'>, it.id);
+        }
+      }
+    }
+
+    // Remove from custom sources & hide preset if applicable
+    const nextCustom = customSourceNames.filter((s) => s.toLowerCase() !== want);
+    setCustomSourceNames(nextCustom);
+    try { localStorage.setItem('codex-custom-sources', JSON.stringify(nextCustom)); } catch { /* ignore */ }
+
+    const nextHidden = Array.from(new Set([...hiddenSources, target]));
+    setHiddenSources(nextHidden);
+    try { localStorage.setItem('codex-hidden-sources', JSON.stringify(nextHidden)); } catch { /* ignore */ }
+
+    // Remove from any character's enabledSources
+    for (const ch of Object.values(characters)) {
+      if (ch.enabledSources?.some((s) => s.toLowerCase() === want)) {
+        const filtered = ch.enabledSources.filter((s) => s.toLowerCase() !== want);
+        updateCharacter(ch.id, {
+          enabledSources: filtered.length > 0 ? filtered : [DEFAULT_HOMEBREW_SOURCE, DEFAULT_SRD_SOURCE],
+        });
+      }
+    }
+
+    if (sourceFilter.toLowerCase() === want) setSourceFilter('ALL');
+    setDeleteSourceTarget(null);
+    toast.success(
+      mode === 'move'
+        ? `Deleted source "${target}" (moved ${affected} entr${affected === 1 ? 'y' : 'ies'} to Homebrew)`
+        : `Deleted source "${target}" and ${affected} entr${affected === 1 ? 'y' : 'ies'}`,
+    );
+  };
+
+  const matchesSource = useCallback(
+    (entry: { id: string; name: string; sourcePack?: string; builtin?: boolean }, category: keyof import('@/lib/types').Library) => {
+      if (sourceFilter === 'ALL') return true;
+      return getEntrySource(entry, category).toLowerCase() === sourceFilter.toLowerCase();
+    },
+    [sourceFilter],
+  );
+
+  const setEntrySourcePack = (category: TabKey, id: string, nextSource: string) => {
+    if (category === 'classes') {
+      updateClass(id, { sourcePack: nextSource });
+    } else {
+      updateLibraryEntry(category as Exclude<TabKey, 'classes'>, id, { sourcePack: nextSource } as any);
+    }
+  };
+
+  const organizerRows = useMemo(() => {
+    const cats: { key: TabKey; label: string; items: { id: string; name: string; sourcePack?: string; builtin?: boolean }[] }[] = [
+      { key: 'classes', label: 'Class', items: library.classes ?? [] },
+      { key: 'species', label: 'Species', items: library.species ?? [] },
+      { key: 'backgrounds', label: 'Background', items: library.backgrounds ?? [] },
+      { key: 'features', label: 'Feat/Trait', items: library.features ?? [] },
+      { key: 'spells', label: 'Spell', items: library.spells ?? [] },
+      { key: 'items', label: 'Item', items: library.items ?? [] },
+      { key: 'basicActions', label: 'Action', items: library.basicActions ?? [] },
+      { key: 'glossary', label: 'Glossary', items: library.glossary ?? [] },
+    ];
+    const q = orgSearch.trim().toLowerCase();
+    const rows: { category: TabKey; categoryLabel: string; id: string; name: string; source: string }[] = [];
+    for (const c of cats) {
+      if (orgCategory !== 'all' && c.key !== orgCategory) continue;
+      for (const it of c.items) {
+        const src = getEntrySource(it, c.key);
+        if (orgOnlyNonSrd && orgSourceFilter === 'ALL' && src === DEFAULT_SRD_SOURCE) continue;
+        if (orgSourceFilter !== 'ALL' && src.toLowerCase() !== orgSourceFilter.toLowerCase()) continue;
+        if (q && !it.name.toLowerCase().includes(q) && !src.toLowerCase().includes(q)) continue;
+        rows.push({ category: c.key, categoryLabel: c.label, id: it.id, name: it.name, source: src });
+      }
+    }
+    return rows;
+  }, [library, orgCategory, orgSourceFilter, orgOnlyNonSrd, orgSearch]);
+
+  const selectedShownRows = useMemo(
+    () => organizerRows.filter((r) => orgSelectedKeys.has(`${r.category}:${r.id}`)),
+    [organizerRows, orgSelectedKeys],
+  );
+
+  const toggleOrgRowSelected = (key: string) => {
+    setOrgSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
+
+  const selectAllShownOrgRows = () => {
+    setOrgSelectedKeys((prev) => {
+      const next = new Set(prev);
+      for (const r of organizerRows) next.add(`${r.category}:${r.id}`);
+      return next;
+    });
+  };
+
+  const clearOrgSelection = () => setOrgSelectedKeys(new Set());
+
+  const handleMoveSelected = () => {
+    if (selectedShownRows.length === 0 || !bulkTargetSource) return;
+    for (const r of selectedShownRows) {
+      setEntrySourcePack(r.category, r.id, bulkTargetSource);
+    }
+    toast.success(
+      `Moved ${selectedShownRows.length} selected entr${selectedShownRows.length === 1 ? 'y' : 'ies'} to "${bulkTargetSource}"`,
+    );
+    clearOrgSelection();
+  };
+
+  const handleExportSourcePack = () => {
+    if (sourceFilter === 'ALL') return;
+    const json = exportSourcePackJson(library, sourceFilter);
+    const slug = sourceFilter.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'source';
+    downloadJson(`codex-source-${slug}.codex.json`, json);
+    toast.success(`Exported "${sourceFilter}" source pack`);
+  };
 
   return (
+    <LibrarySourceContext.Provider value={{ sourceFilter, allSources, matchesSource }}>
     <div className="min-h-screen pb-12">
       <header className="border-b border-ink/20 bg-gradient-aged">
         <div className="container py-6 space-y-3">
@@ -147,9 +402,9 @@ const LibraryPage = () => {
           </Link>
           <div className="flex items-end justify-between gap-3 flex-wrap">
             <div>
-              <h1 className="font-display text-4xl text-ink tracking-wide">The Codex Library</h1>
+              <h1 className="font-display text-3xl sm:text-4xl text-ink tracking-wide">The Codex Library</h1>
               <p className="font-script italic text-ink-faded">
-                The single source of truth for classes, species, backgrounds, feats, spells, items, and glossary terms — preloaded with core basics and open for homebrew.
+                The single source of truth for classes, species, backgrounds, feats, spells, items, and glossary terms — organized by Source Packs.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -170,6 +425,236 @@ const LibraryPage = () => {
               </Button>
             </div>
           </div>
+
+          {/* Source Pack Filter & Organizer Bar */}
+          <div className="rounded-md border border-ink/25 bg-parchment-light/85 p-2.5 space-y-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[0.7rem] font-display uppercase tracking-wider text-ink-faded mr-1">
+                Source:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSourceFilter('ALL')}
+                className={cn(
+                  'rounded-full px-2.5 py-0.5 text-xs font-display border transition-colors',
+                  sourceFilter === 'ALL'
+                    ? 'bg-ink text-parchment border-ink font-semibold'
+                    : 'bg-parchment border-ink/30 text-ink-faded hover:text-ink',
+                )}
+              >
+                All Sources
+              </button>
+              {allSources.map((src) => (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => setSourceFilter(src)}
+                  className={cn(
+                    'rounded-full px-2.5 py-0.5 text-xs font-display border transition-colors',
+                    sourceFilter === src
+                      ? 'bg-oxblood text-primary-foreground border-oxblood font-semibold'
+                      : 'bg-parchment border-ink/30 text-ink-faded hover:text-ink',
+                  )}
+                >
+                  {src}
+                </button>
+              ))}
+              <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                {sourceFilter !== 'ALL' && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={handleExportSourcePack}
+                    className="h-7 px-2.5 text-xs border-oxblood/45 bg-parchment text-oxblood-deep hover:bg-oxblood/10"
+                  >
+                    Export "{sourceFilter}"
+                  </Button>
+                )}
+                {sourceFilter !== 'ALL' &&
+                  sourceFilter !== DEFAULT_SRD_SOURCE &&
+                  sourceFilter !== DEFAULT_HOMEBREW_SOURCE && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setDeleteSourceTarget(sourceFilter)}
+                      className="h-7 px-2.5 text-xs border-destructive/50 bg-parchment text-destructive hover:bg-destructive/10"
+                      title={`Delete source pack "${sourceFilter}"`}
+                    >
+                      <Trash2 className="h-3 w-3 mr-1" /> Delete "{sourceFilter}"
+                    </Button>
+                  )}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setOrganizerOpen((o) => !o)}
+                  className={cn(
+                    'h-7 px-2.5 text-xs border-ink/35 bg-parchment',
+                    organizerOpen && 'border-oxblood bg-oxblood/10 text-oxblood-deep',
+                  )}
+                >
+                  {organizerOpen ? 'Hide' : 'Manage / Reassign Sources'}
+                </Button>
+              </div>
+            </div>
+
+            {organizerOpen && (
+              <div className="border-t border-ink/15 pt-2.5 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-1">
+                    <Input
+                      value={newSourceName}
+                      onChange={(e) => setNewSourceName(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter') handleAddSourcePack(); }}
+                      placeholder="New source name..."
+                      className="h-7 w-48 text-xs bg-parchment"
+                    />
+                    <Button type="button" size="sm" onClick={handleAddSourcePack} className="h-7 px-2.5 text-xs bg-oxblood text-primary-foreground">
+                      <Plus className="h-3 w-3 mr-1" /> Add Source
+                    </Button>
+                  </div>
+                  <label className="inline-flex items-center gap-1.5 cursor-pointer select-none text-ink-faded">
+                    <input
+                      type="checkbox"
+                      checked={orgOnlyNonSrd}
+                      onChange={(e) => setOrgOnlyNonSrd(e.target.checked)}
+                      className="accent-oxblood"
+                    />
+                    <span>Hide built-in 2024 SRD</span>
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <Input
+                    value={orgSearch}
+                    onChange={(e) => setOrgSearch(e.target.value)}
+                    placeholder="Search entries..."
+                    className="h-7 w-44 text-xs bg-parchment"
+                  />
+                  <select
+                    value={orgCategory}
+                    onChange={(e) => setOrgCategory(e.target.value as 'all' | TabKey)}
+                    className="h-7 rounded border border-ink/30 bg-parchment px-2 text-xs text-ink"
+                  >
+                    <option value="all">All Categories</option>
+                    {TABS.map((t) => (
+                      <option key={t.key} value={t.key}>{t.label}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={orgSourceFilter}
+                    onChange={(e) => setOrgSourceFilter(e.target.value)}
+                    className="h-7 rounded border border-ink/30 bg-parchment px-2 text-xs text-ink"
+                    title="Filter list by current source"
+                  >
+                    <option value="ALL">From: Any Source</option>
+                    {allSources.map((s) => (
+                      <option key={s} value={s}>From: {s}</option>
+                    ))}
+                  </select>
+
+                  <div className="flex items-center gap-1">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={selectAllShownOrgRows}
+                      disabled={organizerRows.length === 0}
+                      className="h-7 px-2 text-[0.7rem] text-ink-faded hover:text-ink"
+                    >
+                      Tick All ({organizerRows.length})
+                    </Button>
+                    {orgSelectedKeys.size > 0 && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={clearOrgSelection}
+                        className="h-7 px-2 text-[0.7rem] text-ink-faded hover:text-oxblood-deep"
+                      >
+                        Clear
+                      </Button>
+                    )}
+                  </div>
+
+                  <div className="ml-auto flex items-center gap-1.5">
+                    <span className="text-ink-faded">
+                      Move {selectedShownRows.length} ticked →
+                    </span>
+                    <select
+                      value={bulkTargetSource}
+                      onChange={(e) => setBulkTargetSource(e.target.value)}
+                      className="h-7 rounded border border-ink/30 bg-parchment px-2 text-xs text-ink"
+                    >
+                      {allSources.map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={selectedShownRows.length === 0}
+                      onClick={handleMoveSelected}
+                      className="h-7 px-2.5 text-xs border-oxblood/50 text-oxblood-deep disabled:opacity-40"
+                    >
+                      Move Selected
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="max-h-60 overflow-y-auto rounded border border-ink/20 bg-parchment divide-y divide-ink/10">
+                  {organizerRows.length === 0 ? (
+                    <div className="p-3 text-center italic text-ink-faded">
+                      No matching entries. Untick "Hide built-in 2024 SRD" or change filters to see more.
+                    </div>
+                  ) : (
+                    organizerRows.slice(0, 150).map((row) => {
+                      const rowKey = `${row.category}:${row.id}`;
+                      const checked = orgSelectedKeys.has(rowKey);
+                      return (
+                        <div
+                          key={rowKey}
+                          className={cn(
+                            'flex items-center justify-between gap-2 px-2.5 py-1.5 transition-colors',
+                            checked && 'bg-oxblood/10',
+                          )}
+                        >
+                          <label className="min-w-0 flex-1 flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleOrgRowSelected(rowKey)}
+                              className="h-3.5 w-3.5 shrink-0 accent-oxblood"
+                            />
+                            <span className="shrink-0 rounded bg-ink/10 px-1.5 py-0.5 text-[0.65rem] font-display text-ink-faded">
+                              {row.categoryLabel}
+                            </span>
+                            <span className="truncate font-medium text-ink">{row.name}</span>
+                          </label>
+                          <select
+                            value={row.source}
+                            onChange={(e) => {
+                              setEntrySourcePack(row.category, row.id, e.target.value);
+                              toast.success(`Moved "${row.name}" to ${e.target.value}`);
+                            }}
+                            className="h-6 shrink-0 rounded border border-ink/30 bg-parchment-light px-1.5 text-[0.7rem] text-ink"
+                          >
+                            {allSources.map((s) => (
+                              <option key={s} value={s}>{s}</option>
+                            ))}
+                          </select>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
           <nav className="flex flex-wrap gap-1">
             {TABS.map((t) => {
               const Icon = t.icon;
@@ -206,7 +691,64 @@ const LibraryPage = () => {
 
       <TransferDialog open={transferOpen} onOpenChange={setTransferOpen} />
       <CodexConsoleDialog open={consoleOpen} onOpenChange={setConsoleOpen} />
+
+      <Dialog open={Boolean(deleteSourceTarget)} onOpenChange={(o) => { if (!o) setDeleteSourceTarget(null); }}>
+        <DialogContent className="max-w-md bg-parchment border-ink/40">
+          <DialogHeader>
+            <DialogTitle className="font-display text-lg text-destructive flex items-center gap-2">
+              <Trash2 className="h-4 w-4" />
+              Delete Source "{deleteSourceTarget}"?
+            </DialogTitle>
+            <DialogDescription className="text-xs text-ink-faded">
+              {deleteSourceTarget ? (() => {
+                const cnt = countEntriesInSource(deleteSourceTarget);
+                return cnt > 0
+                  ? `Are you sure? This source currently contains ${cnt} Library entr${cnt === 1 ? 'y' : 'ies'}. Choose what to do with them:`
+                  : `Are you sure you want to remove the empty source pack "${deleteSourceTarget}"?`;
+              })() : ''}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-2 pt-2">
+            {deleteSourceTarget && countEntriesInSource(deleteSourceTarget) > 0 ? (
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleConfirmDeleteSource('move')}
+                  className="w-full justify-center border-ink/40 bg-parchment-light hover:bg-secondary text-ink font-display text-xs"
+                >
+                  Delete Source &amp; Move Entries to "Homebrew" (Safe)
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => handleConfirmDeleteSource('delete')}
+                  className="w-full justify-center bg-destructive text-destructive-foreground hover:bg-destructive/90 font-display text-xs"
+                >
+                  Delete Source &amp; Permanently Delete All {countEntriesInSource(deleteSourceTarget)} Entries
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                onClick={() => handleConfirmDeleteSource('delete')}
+                className="w-full justify-center bg-destructive text-destructive-foreground hover:bg-destructive/90 font-display text-xs"
+              >
+                Yes, Delete Source
+              </Button>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setDeleteSourceTarget(null)}
+              className="w-full text-xs text-ink-faded"
+            >
+              Cancel
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
+    </LibrarySourceContext.Provider>
   );
 };
 
@@ -240,9 +782,10 @@ const GlossaryTab = () => {
   const [q, setQ] = useState('');
   const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-glossary');
 
+  const { matchesSource } = useLibrarySource();
   const filtered = useMemo(
-    () => list.filter((g) => !q || g.name.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
+    () => list.filter((g) => matchesSource(g, 'glossary') && (!q || g.name.toLowerCase().includes(q.toLowerCase()))),
+    [list, q, matchesSource],
   );
 
   const toggleExpanded = (id: string) => {
@@ -388,12 +931,13 @@ const SpellsTab = () => {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = usePersistedNullableString('ssw-lib-open-spell');
 
+  const { matchesSource } = useLibrarySource();
   const filtered = useMemo(
     () =>
       list
-        .filter((s) => !q || s.name.toLowerCase().includes(q.toLowerCase()) || s.school.toLowerCase().includes(q.toLowerCase()))
+        .filter((s) => matchesSource(s, 'spells') && (!q || s.name.toLowerCase().includes(q.toLowerCase()) || s.school.toLowerCase().includes(q.toLowerCase())))
         .sort((a, b) => a.level - b.level || a.name.localeCompare(b.name)),
-    [list, q],
+    [list, q, matchesSource],
   );
 
   return (
@@ -544,9 +1088,10 @@ const FeaturesTab = () => {
   const [q, setQ] = useState('');
   const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-features');
 
+  const { matchesSource } = useLibrarySource();
   const filtered = useMemo(
-    () => list.filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
+    () => list.filter((f) => matchesSource(f, 'features') && (!q || f.name.toLowerCase().includes(q.toLowerCase()))),
+    [list, q, matchesSource],
   );
 
   const toggleExpanded = (id: string) => {
@@ -727,9 +1272,10 @@ const ItemsTab = () => {
   const [q, setQ] = useState('');
   const [openId, setOpenId] = usePersistedNullableString('ssw-lib-open-item');
 
+  const { matchesSource } = useLibrarySource();
   const filtered = useMemo(
-    () => list.filter((i) => !q || i.name.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
+    () => list.filter((i) => matchesSource(i, 'items') && (!q || i.name.toLowerCase().includes(q.toLowerCase()))),
+    [list, q, matchesSource],
   );
 
   return (
@@ -984,7 +1530,12 @@ const CASTERS: CasterType[] = ['none', 'full', 'half', 'third', 'pact'];
 const HIT_DICE = [6, 8, 10, 12];
 
 const ClassesTab = () => {
-  const classes = useAppStore((s) => s.library.classes);
+  const allClasses = useAppStore((s) => s.library.classes);
+  const { matchesSource } = useLibrarySource();
+  const classes = useMemo(
+    () => allClasses.filter((cls) => matchesSource(cls, 'classes')),
+    [allClasses, matchesSource],
+  );
   const addClass = useAppStore((s) => s.addClass);
   const updateClass = useAppStore((s) => s.updateClass);
   const removeClass = useAppStore((s) => s.removeClass);
@@ -1963,9 +2514,10 @@ const FeatureCollectionTab = <T extends SpeciesEntry | BackgroundEntry>({
   const [q, setQ] = useState('');
   const [openId, setOpenId] = usePersistedNullableString(`ssw-lib-open-${category}`);
 
+  const { matchesSource } = useLibrarySource();
   const filtered = useMemo(
-    () => list.filter((e) => !q || e.name.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
+    () => list.filter((e) => matchesSource(e, category) && (!q || e.name.toLowerCase().includes(q.toLowerCase()))),
+    [list, q, category, matchesSource],
   );
 
   const addFeature = (id: string) => {
@@ -2320,9 +2872,10 @@ const BasicActionsTab = () => {
   const [q, setQ] = useState('');
   const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-basic-actions');
 
+  const { matchesSource } = useLibrarySource();
   const filtered = useMemo(
-    () => list.filter((a) => !q || a.name.toLowerCase().includes(q.toLowerCase())),
-    [list, q],
+    () => list.filter((a) => matchesSource(a, 'basicActions') && (!q || a.name.toLowerCase().includes(q.toLowerCase()))),
+    [list, q, matchesSource],
   );
 
   const toggleExpanded = (id: string) => {
