@@ -50,6 +50,25 @@ export const cantripScalingTier = (level: number): 1 | 5 | 11 | 17 => {
 };
 
 // Standard 2024 fixed HP: L1 = max die + CON; L2+ = (die/2 + 1) + CON
+export const resolveClassHitDie = (
+  cls: ClassDef | undefined,
+  level: number,
+  hitDieOverride?: number,
+): number | undefined => {
+  if (hitDieOverride !== undefined && hitDieOverride > 0) return hitDieOverride;
+  if (!cls) return undefined;
+  const lvl = Math.max(1, level);
+  if (cls.hitDieByLevel && cls.hitDieByLevel.length > 0) {
+    const sorted = [...cls.hitDieByLevel].sort((a, b) => a.level - b.level);
+    let chosen = cls.hitDie;
+    for (const tier of sorted) {
+      if (lvl >= tier.level) chosen = tier.hitDie;
+    }
+    return chosen;
+  }
+  return cls.hitDie;
+};
+
 export const hpMax = (
   cls: ClassDef | undefined,
   level: number,
@@ -58,7 +77,7 @@ export const hpMax = (
   hitDieOverride?: number,
 ) => {
   if (override !== undefined && override > 0) return override;
-  const die = hitDieOverride ?? cls?.hitDie;
+  const die = resolveClassHitDie(cls, level, hitDieOverride);
   if (!die) return 0;
   const con = abilityMod(abilities.con);
   const avg = die / 2 + 1;
@@ -576,11 +595,19 @@ export const saveBonus = (
 export const effectiveAbilitiesWith = (
   abilities: Abilities,
   abilityBonuses?: Partial<Record<AbilityKey, number>>,
+  abilityFloors?: Partial<Record<AbilityKey, number>>,
 ): Abilities => {
   const ab = { ...abilities };
   const bonuses = abilityBonuses ?? {};
   (Object.keys(bonuses) as AbilityKey[]).forEach((k) => {
     ab[k] = (ab[k] ?? 10) + (bonuses[k] ?? 0);
+  });
+  const floors = abilityFloors ?? {};
+  (Object.keys(floors) as AbilityKey[]).forEach((k) => {
+    const minVal = floors[k];
+    if (typeof minVal === 'number' && minVal > (ab[k] ?? 10)) {
+      ab[k] = minVal;
+    }
   });
   return ab;
 };
@@ -733,13 +760,14 @@ export const deriveCharacter = (
         actions: [],
         spells: [],
         bonusDelta: {},
+        abilityFloors: {},
         skillGrants: [],
         customStatBonuses: [],
         customDiceUpgrades: [],
         contributions: { abilities: {}, saves: {}, skills: {}, scalar: {} },
       };
   const b = mergeBonuses(c.bonuses, resolved.bonusDelta);
-  const eff = effectiveAbilitiesWith(c.abilities, b.abilities);
+  const eff = effectiveAbilitiesWith(c.abilities, b.abilities, resolved.abilityFloors);
   const baseHp = hpMax(cls, c.level, eff, c.hpMaxOverride, c.hitDieOverride);
   const max = baseHp + (b.hpMax ?? 0);
   const sub = c.subclassId && cls && 'subclasses' in cls
@@ -1776,7 +1804,7 @@ export const deriveCharacter = (
   return {
     pb,
     hpMax: max,
-    hitDie: c.hitDieOverride ?? cls?.hitDie ?? 8,
+    hitDie: resolveClassHitDie(cls, c.level, c.hitDieOverride) ?? 8,
     hitDiceTotal: Math.max(1, c.level),
     hitDiceRemaining: Math.max(0, Math.max(1, c.level) - c.hitDiceUsed),
     initiative: initiative(eff) + (b.initiative ?? 0),

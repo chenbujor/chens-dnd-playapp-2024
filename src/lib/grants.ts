@@ -39,6 +39,7 @@ export interface ResolvedGrants {
   actions: (CharacterAction & { grantedBy: string; grantUses?: GrantUses; grantRef?: GrantSourceRef })[];
   spells:  (SpellEntry & { grantedBy: string; grantUses?: GrantUses; grantRef?: GrantSourceRef })[];
   bonusDelta: BonusDelta;
+  abilityFloors: Partial<Record<AbilityKey, number>>;
   skillGrants: SkillProficiencyGrantEntry[];
   customStatBonuses: CustomStatBonusEntry[];
   customDiceUpgrades: CustomDiceUpgradeEntry[];
@@ -54,6 +55,7 @@ const empty = (): ResolvedGrants => ({
   actions: [],
   spells: [],
   bonusDelta: {},
+  abilityFloors: {},
   skillGrants: [],
   customStatBonuses: [],
   customDiceUpgrades: [],
@@ -75,6 +77,7 @@ const applyGrants = (
 ) => {
   for (const g of grants) {
     if ((g.level ?? 1) > characterLevel) continue;
+    if (g.maxLevel !== undefined && characterLevel > g.maxLevel) continue;
     const ref: GrantSourceRef = { kind: source.kind, sourceId: source.id, grantId: g.id };
     if (g.kind === 'inline-action') {
       out.actions.push({
@@ -172,6 +175,9 @@ const applyGrants = (
       out.bonusDelta.abilities = out.bonusDelta.abilities ?? {};
       out.bonusDelta.abilities[g.chosenAbility] = (out.bonusDelta.abilities[g.chosenAbility] ?? 0) + v;
       out.contributions.abilities[g.chosenAbility] = (out.contributions.abilities[g.chosenAbility] ?? 0) + v;
+    } else if (g.kind === 'ability-floor') {
+      if (!g.ability || typeof g.minValue !== 'number') continue;
+      out.abilityFloors[g.ability] = Math.max(out.abilityFloors[g.ability] ?? 0, g.minValue);
     } else if (g.kind === 'skill-proficiency') {
       const targetSkillId = g.skillId || g.chosenSkillId;
       if (!targetSkillId) continue;

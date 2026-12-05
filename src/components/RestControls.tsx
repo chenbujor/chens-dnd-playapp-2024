@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
-import { Moon, Sunrise } from 'lucide-react';
+import { Moon, Sunrise, Undo2 } from 'lucide-react';
 import type { Character } from '@/lib/types';
 import type { Derived } from '@/lib/rules';
 import { useAppStore } from '@/lib/store';
@@ -13,6 +13,15 @@ import { toast } from 'sonner';
 
 interface Props { character: Character; derived: Derived }
 
+interface RestSnapshot {
+  kind: 'short' | 'long';
+  timestamp: number;
+  character: Character;
+}
+
+// Keep the last pre-rest snapshot per character in memory so Undo survives closing drawers or switching tabs
+const restUndoByChar = new Map<string, RestSnapshot>();
+
 export const RestControls = ({ character: c, derived: d }: Props) => {
   const shortRest = useAppStore((s) => s.shortRest);
   const longRest = useAppStore((s) => s.longRest);
@@ -20,33 +29,71 @@ export const RestControls = ({ character: c, derived: d }: Props) => {
   const [open, setOpen] = useState(false);
   const [diceToSpend, setDiceToSpend] = useState(0);
   const [manualHeal, setManualHeal] = useState('');
+  const [lastRestSnap, setLastRestSnap] = useState<RestSnapshot | null>(() => restUndoByChar.get(c.id) ?? null);
+
+  useEffect(() => {
+    setLastRestSnap(restUndoByChar.get(c.id) ?? null);
+  }, [c.id]);
+
   const cls = libraryClasses.find((x) => x.id === c.classId);
   const die = d.hitDie;
   const conMod = abilityMod(d.effectiveAbilities.con);
+
+  const savePreRestSnapshot = (kind: 'short' | 'long') => {
+    const latest = useAppStore.getState().characters[c.id] ?? c;
+    const snap: RestSnapshot = {
+      kind,
+      timestamp: Date.now(),
+      character: JSON.parse(JSON.stringify(latest)),
+    };
+    restUndoByChar.set(c.id, snap);
+    setLastRestSnap(snap);
+  };
+
+  const handleUndoRest = () => {
+    const snap = restUndoByChar.get(c.id);
+    if (!snap) return;
+    useAppStore.setState((s) => ({
+      characters: {
+        ...s.characters,
+        [c.id]: { ...snap.character, updatedAt: Date.now() },
+      },
+    }));
+    restUndoByChar.delete(c.id);
+    setLastRestSnap(null);
+    toast.success(`Undid ${snap.kind === 'long' ? 'Long Rest' : 'Short Rest'} — restored previous HP, slots & resources`);
+  };
 
   const handleShort = () => {
     const cap = Math.max(0, Math.min(diceToSpend, d.hitDiceRemaining));
     const parsedHeal = parseInt(manualHeal, 10);
     const healed = !Number.isNaN(parsedHeal) && parsedHeal > 0 ? parsedHeal : 0;
+    savePreRestSnapshot('short');
     shortRest(c.id, { rolled: healed, count: cap });
-    if (cap === 0 && healed === 0) {
-      toast.success('Short rest taken — short-rest resources restored');
-    } else if (healed > 0) {
-      toast.success(
-        `Short rest: spent ${cap} d${die}${cap === 1 ? '' : 's'}, healed ${healed} HP`,
-      );
-    } else {
-      toast.success(
-        `Short rest: spent ${cap} d${die}${cap === 1 ? '' : 's'} — roll & apply HP healing manually`,
-      );
-    }
+    const msg =
+      cap === 0 && healed === 0
+        ? 'Short rest taken — short-rest resources restored'
+        : healed > 0
+        ? `Short rest: spent ${cap} d${die}${cap === 1 ? '' : 's'}, healed ${healed} HP`
+        : `Short rest: spent ${cap} d${die}${cap === 1 ? '' : 's'} — roll & apply HP healing manually`;
+    toast.success(msg, {
+      action: { label: 'Undo', onClick: handleUndoRest },
+    });
     setDiceToSpend(0);
     setManualHeal('');
     setOpen(false);
   };
 
+  const handleLong = () => {
+    savePreRestSnapshot('long');
+    longRest(c.id);
+    toast.success('Long rest taken — fully restored', {
+      action: { label: 'Undo', onClick: handleUndoRest },
+    });
+  };
+
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogTrigger asChild>
           <Button variant="outline" className="border-ink/40 bg-parchment-light hover:bg-secondary">
@@ -97,13 +144,23 @@ export const RestControls = ({ character: c, derived: d }: Props) => {
 
       <Button
         className="bg-royal text-primary-foreground hover:opacity-90"
-        onClick={() => {
-          longRest(c.id);
-          toast.success('Long rest taken — fully restored');
-        }}
+        onClick={handleLong}
       >
         <Moon className="mr-1.5 h-4 w-4" /> Long Rest
       </Button>
+
+      {lastRestSnap && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={handleUndoRest}
+          title={`Undo ${lastRestSnap.kind === 'long' ? 'Long Rest' : 'Short Rest'} (${new Date(lastRestSnap.timestamp).toLocaleTimeString()}) — restores exact HP, slots, hit dice & resources`}
+          className="h-9 px-2.5 text-xs border-oxblood/50 bg-oxblood/10 text-oxblood-deep hover:bg-oxblood/20 font-display"
+        >
+          <Undo2 className="mr-1 h-3.5 w-3.5" /> Undo Rest
+        </Button>
+      )}
     </div>
   );
 };

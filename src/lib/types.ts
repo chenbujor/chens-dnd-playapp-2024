@@ -46,6 +46,8 @@ export interface ClassResourceDef {
   /** Set points at specific level thresholds (e.g. [{ level: 1, value: 2 }, { level: 3, value: 3 }, ...]) */
   levelTiers?: { level: number; value: number }[];
   reset: ResetType;
+  /** Optional custom reset cadence label when reset is 'none' (e.g. '1 week', '10 minutes', '3 days') */
+  resetLabel?: string;
   /** Optional partial recharge on Short Rest (e.g. '1' for "regain 1 on Short Rest, all on Long Rest") */
   rechargeFormula?: string;
   /** Optional badge label (e.g. 'd8', 'HP Pool', 'Mana') */
@@ -66,6 +68,7 @@ export interface ClassDef {
   id: string;
   name: string;
   hitDie: number; // 6, 8, 10, 12
+  hitDieByLevel?: { level: number; hitDie: number }[];
   caster: CasterType;
   primaryAbility: AbilityKey[];
   saves: AbilityKey[];
@@ -122,6 +125,8 @@ export interface CharacterFeature {
   // Optional usage formula. Variables: PB, LEVEL, STR, DEX, CON, INT, WIS, CHA
   usesFormula?: string;
   reset?: ResetType;
+  /** Optional custom reset label (e.g. '1 week', '10 minutes', '3 days') */
+  resetLabel?: string;
   used?: number;
   // Amount restored when the matching rest event fires ("all", "1", "1d4", "PB")
   rechargeFormula?: string;
@@ -255,6 +260,8 @@ export interface InventoryItem {
   grants?: Grant[]; // automatic effects when equipped (and attuned if attunable)
   usesFormula?: string;
   reset?: ResetType;
+  /** Optional custom reset label (e.g. '1 week', '10 minutes', '3 days') */
+  resetLabel?: string;
   used?: number;
   rechargeFormula?: string;
   /** True when this item was added from the character's Background starting equipment (Option A). */
@@ -306,6 +313,8 @@ export interface CustomTrackerDef {
 export interface GrantUses {
   formula?: string; // max charges; number or formula (PB, LEVEL, STR…)
   reset?: ResetType;
+  /** Optional custom reset label (e.g. '1 week', '10 minutes', '3 days') */
+  resetLabel?: string;
   rechargeFormula?: string; // amount restored on reset; blank/"all" = full
   used?: number; // current consumed charges
 }
@@ -325,6 +334,8 @@ export interface LibraryAction {
   name: string;
   description?: string;
   actionTime?: ActionTime;
+  /** Optional irregular/ritual cast time label (e.g. '1 minute', '10 minutes', '1 hour', 'Ritual') */
+  castTimeLabel?: string;
   range?: string;
   ability?: AbilityKey;
   skill?: string;
@@ -341,8 +352,8 @@ export interface LibraryAction {
 export type CharacterAction = LibraryAction;
 
 export type Grant =
-  | { id: string; kind: 'inline-action'; action: Omit<LibraryAction, 'id'>; uses?: GrantUses; level?: number }
-  | { id: string; kind: 'spell'; librarySpellId: string; alwaysPrepared?: boolean; uses?: GrantUses; level?: number }
+  | { id: string; kind: 'inline-action'; action: Omit<LibraryAction, 'id'>; uses?: GrantUses; level?: number; maxLevel?: number }
+  | { id: string; kind: 'spell'; librarySpellId: string; alwaysPrepared?: boolean; uses?: GrantUses; level?: number; maxLevel?: number }
   | {
       id: string;
       kind: 'spell-choice';
@@ -351,8 +362,9 @@ export type Grant =
       alwaysPrepared?: boolean;
       uses?: GrantUses;
       level?: number;
+      maxLevel?: number;
     }
-  | { id: string; kind: 'bonus'; target: BonusTarget; value: number; uses?: GrantUses; level?: number }
+  | { id: string; kind: 'bonus'; target: BonusTarget; value: number; uses?: GrantUses; level?: number; maxLevel?: number }
   | {
       id: string;
       kind: 'ability-choice';
@@ -362,6 +374,17 @@ export type Grant =
       alsoGrantSaveProficiency?: boolean; // e.g. Resilient feat
       uses?: GrantUses;
       level?: number;
+      maxLevel?: number;
+    }
+  | {
+      id: string;
+      kind: 'ability-floor';
+      ability: AbilityKey;
+      /** Sets the ability score to at least `minValue` if not already higher (e.g. Gauntlets of Ogre Power 19, Sequence enhancements 16/18) */
+      minValue: number;
+      uses?: GrantUses;
+      level?: number;
+      maxLevel?: number;
     }
   | {
       id: string;
@@ -375,6 +398,7 @@ export type Grant =
       chosenSkillId?: string;
       uses?: GrantUses;
       level?: number;
+      maxLevel?: number;
     }
   | {
       id: string;
@@ -387,6 +411,7 @@ export type Grant =
       amount?: number;
       uses?: GrantUses;
       level?: number;
+      maxLevel?: number;
     };
 
 export interface NotePersonEntry {
@@ -618,14 +643,14 @@ export interface Character {
     featuresCollapsedSidePanels?: ('bonuses' | 'proficiencies' | 'subclass' | 'defenses')[];
     actionEconomyFilters?: Partial<
       Record<
-        'action' | 'bonus' | 'reaction' | 'free',
+        'action' | 'bonus' | 'reaction' | 'free' | 'special',
         ('basic' | 'weapon' | 'spell' | 'feature' | 'item' | 'custom')[]
       >
     >;
-    actionEconomyCollapsedSlots?: ('action' | 'bonus' | 'reaction' | 'free')[];
+    actionEconomyCollapsedSlots?: ('action' | 'bonus' | 'reaction' | 'free' | 'special')[];
     actionEconomyCollapsedKeys?: string[];
-    actionEconomySlotOrder?: ('action' | 'bonus' | 'reaction' | 'free')[];
-    actionEconomyOrder?: Partial<Record<'action' | 'bonus' | 'reaction' | 'free', string[]>>;
+    actionEconomySlotOrder?: ('action' | 'bonus' | 'reaction' | 'free' | 'special')[];
+    actionEconomyOrder?: Partial<Record<'action' | 'bonus' | 'reaction' | 'free' | 'special', string[]>>;
     everythingLayout?: {
       order?: string[];
       hidden?: string[];
@@ -670,6 +695,8 @@ export interface ClassEntry {
   id: string;
   name: string;
   hitDie: number;
+  /** Optional level-based Hit Die scaling (e.g. [{ level: 1, hitDie: 8 }, { level: 11, hitDie: 10 }]) */
+  hitDieByLevel?: { level: number; hitDie: number }[];
   caster: CasterType;
   primaryAbility: AbilityKey[];
   saves: AbilityKey[];
@@ -745,7 +772,7 @@ export interface BackgroundEntry {
 export interface BasicActionEntry {
   id: string;
   name: string;
-  slot: 'action' | 'bonus' | 'reaction' | 'free';
+  slot: 'action' | 'bonus' | 'reaction' | 'free' | 'special';
   description: string;
   meta?: string;
   builtin?: boolean;

@@ -121,16 +121,16 @@ const KEYS_CUSTOM_TRACKER = new Set([
 
 const KEYS_RESOURCE_DEF = new Set([
   'id', 'name', 'description', 'minLevel', 'scalingMode', 'formula',
-  'levelTiers', 'reset', 'rechargeFormula', 'dieLabel',
+  'levelTiers', 'reset', 'resetLabel', 'rechargeFormula', 'dieLabel',
 ]);
 const KEYS_RESOURCE_COST = new Set(['resourceId', 'resourceName', 'amount']);
 const KEYS_AMMO = new Set([
   'mode', 'ammoType', 'ammoItemId', 'reserve', 'capacity',
   'loaded', 'reloadCost', 'recoverable', 'spentSinceRecover',
 ]);
-const KEYS_GRANT_USES = new Set(['formula', 'reset', 'used', 'rechargeFormula']);
+const KEYS_GRANT_USES = new Set(['formula', 'reset', 'resetLabel', 'used', 'rechargeFormula']);
 const KEYS_INLINE_ACTION = new Set([
-  'name', 'description', 'actionTime', 'range', 'ability', 'skill',
+  'name', 'description', 'actionTime', 'castTimeLabel', 'range', 'ability', 'skill',
   'proficient', 'damageDice', 'damageType', 'saveAbility', 'saveAbility2',
   'notes', 'resourceCost', 'sourcePack',
 ]);
@@ -139,12 +139,12 @@ const KEYS_FEATURE_OPTION = new Set([
 ]);
 const KEYS_FEATURE = new Set([
   'id', 'name', 'source', 'sourceLabel', 'sourcePack', 'description', 'usesFormula',
-  'reset', 'rechargeFormula', 'tiers', 'alwaysPrepared', 'level', 'grants',
+  'reset', 'resetLabel', 'rechargeFormula', 'tiers', 'alwaysPrepared', 'level', 'grants',
   'options', 'optionPrompt', 'optionChoicesCount', 'optionChoicesByLevel',
   'proficiencyGrants', 'resourceCost',
 ]);
 const KEYS_CLASS = new Set([
-  'id', 'name', 'hitDie', 'caster', 'primaryAbility', 'saves', 'sourcePack',
+  'id', 'name', 'hitDie', 'hitDieByLevel', 'caster', 'primaryAbility', 'saves', 'sourcePack',
   'resources', 'customTrackers', 'features', 'subclasses',
 ]);
 const KEYS_SUBCLASS = new Set(['id', 'name', 'description', 'caster', 'sourcePack', 'features']);
@@ -155,7 +155,7 @@ const KEYS_WEAPON = new Set([
 ]);
 const KEYS_ITEM = new Set([
   'id', 'name', 'qty', 'weight', 'description', 'notes', 'attunable',
-  'attuned', 'equipped', 'usesFormula', 'reset', 'rechargeFormula', 'grants', 'sourcePack',
+  'attuned', 'equipped', 'usesFormula', 'reset', 'resetLabel', 'rechargeFormula', 'grants', 'sourcePack',
 ]);
 const KEYS_SPELL = new Set([
   'id', 'name', 'level', 'school', 'castingTime', 'range', 'components',
@@ -312,6 +312,7 @@ function validateGrants(
       kind !== 'spell-choice' &&
       kind !== 'bonus' &&
       kind !== 'ability-choice' &&
+      kind !== 'ability-floor' &&
       kind !== 'skill-proficiency' &&
       kind !== 'custom-dice-upgrade'
     ) {
@@ -319,7 +320,7 @@ function validateGrants(
         severity: 'error',
         opIndex,
         message: `${gPath}.kind "${String(kind)}" is not supported`,
-        details: 'Supported grant kinds: inline-action, spell, spell-choice, bonus, ability-choice, skill-proficiency, custom-dice-upgrade',
+        details: 'Supported grant kinds: inline-action, spell, spell-choice, bonus, ability-choice, ability-floor, skill-proficiency, custom-dice-upgrade',
       });
       return;
     }
@@ -331,7 +332,7 @@ function validateGrants(
       }
     }
     if (kind === 'inline-action') {
-      checkAllowedKeys(g, new Set(['id', 'kind', 'action', 'uses', 'level']), gPath, opIndex, issues);
+      checkAllowedKeys(g, new Set(['id', 'kind', 'action', 'uses', 'level', 'maxLevel']), gPath, opIndex, issues);
       if (!isPlainObject(g.action)) {
         issues.push({ severity: 'error', opIndex, message: `${gPath}.action must be an object` });
       } else {
@@ -374,9 +375,17 @@ function validateGrants(
         }
       }
     } else if (kind === 'ability-choice') {
-      checkAllowedKeys(g, new Set(['id', 'kind', 'options', 'chosenAbility', 'value', 'alsoGrantSaveProficiency', 'uses', 'level']), gPath, opIndex, issues);
+      checkAllowedKeys(g, new Set(['id', 'kind', 'options', 'chosenAbility', 'value', 'alsoGrantSaveProficiency', 'uses', 'level', 'maxLevel']), gPath, opIndex, issues);
+    } else if (kind === 'ability-floor') {
+      checkAllowedKeys(g, new Set(['id', 'kind', 'ability', 'minValue', 'uses', 'level', 'maxLevel']), gPath, opIndex, issues);
+      if (typeof g.ability !== 'string' || !VALID_ABILITY_SET.has(g.ability)) {
+        issues.push({ severity: 'error', opIndex, message: `${gPath}.ability must be one of str, dex, con, int, wis, cha` });
+      }
+      if (typeof g.minValue !== 'number' || g.minValue < 1 || g.minValue > 30) {
+        issues.push({ severity: 'error', opIndex, message: `${gPath}.minValue must be a number (1..30)` });
+      }
     } else if (kind === 'skill-proficiency') {
-      checkAllowedKeys(g, new Set(['id', 'kind', 'skillId', 'options', 'chosenSkillId', 'tier', 'level']), gPath, opIndex, issues);
+      checkAllowedKeys(g, new Set(['id', 'kind', 'skillId', 'options', 'chosenSkillId', 'tier', 'level', 'maxLevel']), gPath, opIndex, issues);
       if (g.skillId !== undefined && !normalizeSkillId(g.skillId)) {
         issues.push({
           severity: 'error',
@@ -1795,15 +1804,29 @@ export function executeCodexPlan(
             ),
           }))
         : [];
+      const customTrackers: CustomTrackerDef[] = Array.isArray(data.customTrackers)
+        ? (data.customTrackers as CustomTrackerDef[]).map((t) => ({
+            ...t,
+            id: t.id || `ct-${uid()}`,
+            name: String(t.name ?? 'Tracker').trim(),
+          }))
+        : [];
+      const hitDieByLevel = Array.isArray(data.hitDieByLevel)
+        ? (data.hitDieByLevel as { level: number; hitDie: number }[])
+            .filter((t) => typeof t?.level === 'number' && typeof t?.hitDie === 'number')
+            .map((t) => ({ level: t.level, hitDie: t.hitDie }))
+        : undefined;
       const newId = store.addClass({
         id: data.id as string | undefined,
         name: String(data.name).trim(),
         hitDie: Number(data.hitDie ?? 8),
+        hitDieByLevel: hitDieByLevel && hitDieByLevel.length > 0 ? hitDieByLevel : undefined,
         caster: (data.caster as CasterType) ?? 'none',
         primaryAbility: (data.primaryAbility as AbilityKey[]) ?? ['str'],
         saves: (data.saves as AbilityKey[]) ?? ['str', 'con'],
         sourcePack: typeof data.sourcePack === 'string' && data.sourcePack.trim() ? data.sourcePack.trim() : DEFAULT_HOMEBREW_SOURCE,
         resources: resources.length > 0 ? resources : undefined,
+        customTrackers: customTrackers.length > 0 ? customTrackers : undefined,
         features,
         subclasses,
       });
@@ -2085,8 +2108,8 @@ export function executeCodexPlan(
       if (target === 'library' || target === 'both') {
         store.addLibraryEntry('basicActions', {
           name: actionPayload.name,
-          slot: slot === 'bonus' || slot === 'reaction' || slot === 'free' ? slot : 'action',
-          meta: actionPayload.range,
+          slot: slot === 'bonus' || slot === 'reaction' || slot === 'free' || slot === 'special' ? slot : 'action',
+          meta: [data.castTimeLabel as string | undefined, actionPayload.range].filter(Boolean).join(' · ') || undefined,
           description: actionPayload.description || actionPayload.name,
           sourcePack: typeof data.sourcePack === 'string' && data.sourcePack.trim() ? data.sourcePack.trim() : DEFAULT_HOMEBREW_SOURCE,
         });
@@ -2714,7 +2737,7 @@ export function buildCodexLlmPrompt(
     'You are generating a JSON Codex Script for "The Adventurer\'s Codex" (D&D 2024 character sheet app).',
     '',
     'CRITICAL RULES:',
-    '1. Output ONLY a valid JSON array of operation objects (no prose outside JSON).',
+    '1. Output ONLY a valid JSON array of operation objects wrapped inside a single ```json ... ``` fenced code block (so the user can copy it in one click, with NO prose outside the code block).',
     '2. NEVER invent fields or operations not listed below — the app runs a STRICT validator and rejects unknown keys.',
     '3. If the user\'s homebrew requires a mechanical system that does NOT exist in the schema below (e.g. automated conditional triggers, custom secondary meters beyond resources, dynamic spell-slot transformation rules, etc.), DO NOT fake it or silently drop it. Instead, include:',
     '   { "op": "unsupported", "feature": "<name>", "missingSystem": "<short name>", "details": "<why it cannot be modeled>" }',
@@ -2722,7 +2745,7 @@ export function buildCodexLlmPrompt(
     '5. Text descriptions support keyword markup: \\\\word\\\\ (do not link), \\s\\Spell Name\\\\ (link spell), \\w\\Weapon Property\\\\, \\c\\Condition\\\\. Long descriptions may be passed as a JSON string OR an array of paragraph strings (string[]) so lines stay short.',
     '',
     'SUPPORTED OPERATIONS:',
-    '- { "op": "add_class", "assignToCurrent"?: boolean, "data": { name, hitDie: 6|8|10|12, caster: "none"|"full"|"half"|"third"|"pact", primaryAbility: AbilityKey[], saves: AbilityKey[], resources?: ClassResourceDef[], customTrackers?: CustomTrackerDef[], features?: Feature[], subclasses?: Subclass[] } }',
+    '- { "op": "add_class", "assignToCurrent"?: boolean, "data": { name, hitDie: 6|8|10|12, hitDieByLevel?: [{ level, hitDie }], caster: "none"|"full"|"half"|"third"|"pact", primaryAbility: AbilityKey[], saves: AbilityKey[], sourcePack?: string, resources?: ClassResourceDef[], customTrackers?: CustomTrackerDef[], features?: Feature[], subclasses?: Subclass[] } }',
     '- { "op": "patch_class", "classId"?: string, "className"?: string|"current", "data": { name?, hitDie?, caster?, primaryAbility?, saves?, addResources?: ClassResourceDef[], addCustomTrackers?: CustomTrackerDef[], addFeatures?: Feature[] } }',
     '- { "op": "add_subclass", "classId"?: string, "className"?: string|"current", "assignToCurrent"?: boolean, "data": { name, description?, caster?, features?: Feature[] } }',
     '- { "op": "add_feature", "target": "library"|"character"|"both"|"class", "className"?: string|"current", "subclassName"?: string, "data": Feature }',
@@ -2750,17 +2773,18 @@ export function buildCodexLlmPrompt(
     '- ClassResourceDef: { name, description?, minLevel?: 1..20, scalingMode: "formula"|"table", formula?: string (vars: LEVEL, HALF_LEVEL, HALF_LEVEL_UP, PB, STR, DEX, CON, INT, WIS, CHA), levelTiers?: [{ level, value }], reset: "none"|"short"|"long"|"dawn", rechargeFormula?, dieLabel? }',
     '- CustomTrackerDef: { name, kind: "stat"|"dice", description?, minLevel?: 1..20, formula?: string (for kind:"stat"; vars: LEVEL, HALF_LEVEL, HALF_LEVEL_UP, PB, STR..CHA, STR_SCORE..CHA_SCORE, SKILL:<skillId>), displayStyle?: "mod"|"plain"|"dc", baseDice?: string (for kind:"dice", e.g. "1d6"), diceByLevel?: [{ level, dice }] }',
     '- ResourceCost: { resourceName: string, amount: number } (must match an existing resource or one created earlier in this batch)',
-    '- GrantUses: { formula: string, reset: "none"|"short"|"long"|"dawn", rechargeFormula?: string }',
+    '- GrantUses: { formula: string, reset: "none"|"short"|"long"|"dawn", resetLabel?: string (for custom intervals when reset:"none", e.g. "1 week", "10 minutes", "3 days"), rechargeFormula?: string }',
     '- Feature: { name, source?: "class"|"species"|"background"|"feat"|"custom", sourceLabel?, level?: 1..20, description, usesFormula?, reset?: "none"|"short"|"long"|"dawn", rechargeFormula?, resourceCost?: ResourceCost, grants?: Grant[], options?: FeatureOption[], optionPrompt?, optionChoicesCount?, optionChoicesByLevel?: [{ level, count }], proficiencyGrants?: { armor?, weapons?, tools?, savingThrows?, allSkills? } }',
     '- FeatureOption: { name, description, level?, grants?: Grant[] } (great for selectable/prepared sub-abilities where each option grants an inline-action!)',
-    '- InlineAction: { name, actionTime: "action"|"bonus"|"reaction"|"free", range?, ability?, skill?, proficient?, damageDice?, damageType?, saveAbility?, saveAbility2?, description?, notes?, resourceCost?: ResourceCost }',
-    '- Grant (union):',
+    '- InlineAction: { name, actionTime: "action"|"bonus"|"reaction"|"free"|"special" (use "special" for rituals, 1-min/10-min/1-hour casts, or irregular cast times), castTimeLabel?: string (e.g. "10 minutes", "1 minute", "Ritual"), range?, ability?, skill?, proficient?, damageDice?, damageType?, saveAbility?, saveAbility2?, description?, notes?, resourceCost?: ResourceCost }',
+    '- Grant (union; all grants accept optional level?: 1..20 and maxLevel?: 1..20 for level-based action/bonus upgrades):',
     '  * { kind: "inline-action", action: InlineAction, uses?: GrantUses, level? }',
     '  * { kind: "spell", librarySpellId: string, alwaysPrepared?, uses?: GrantUses, level? }',
     '  * { kind: "spell-choice", constraints: { maxLevel?: number, exactLevel?: number, classes?: string[], schools?: string[] }, alwaysPrepared?, uses?: GrantUses, level? }',
     '  * { kind: "bonus", target: { type: "scalar", key: "ac"|"hpMax"|"speed"|"initiative"|"passivePerception"|"spellSaveDc"|"spellAttack"|"attunementSlots"|"maxConcentrations" } | { type: "ability"|"save", key: AbilityKey } | { type: "skill", skillId: string } | { type: "custom-stat", statName: string }, value: number, level? }',
     '  * { kind: "custom-dice-upgrade", diceName: string, mode: "set"|"add-count"|"step-size", dice?: string (for "set", e.g. "1d8"), amount?: number (for "add-count" or "step-size"), level? }',
     '  * { kind: "ability-choice", options?: AbilityKey[], value: number, alsoGrantSaveProficiency?: boolean, level? }',
+    '  * { kind: "ability-floor", ability: AbilityKey, minValue: number, level? } (sets ability score to at least minValue if not already higher, e.g. Gauntlets of Ogre Power 19 or Sequence enhancements 16/18)',
     '  * { kind: "skill-proficiency", skillId?: string, options?: string[], tier: "prof"|"expert"|"prof-or-expert", level? }',
     `  * Valid skillId values (kebab-case): ${SKILLS.map((s) => s.id).join(', ')}`,
     '- WeaponAmmo: { mode: "quiver"|"loading"|"magazine", ammoType: string, ammoItemId?: string, reserve: number, capacity?: number, loaded?: number, reloadCost?: "free"|"attack"|"bonus"|"action", recoverable?: boolean } (auto-links to matching inventory ammo item or creates one)',

@@ -30,6 +30,7 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
+  Clock,
   GripVertical,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -43,7 +44,7 @@ import { toast } from 'sonner';
 
 interface Props { character: Character; derived: Derived }
 
-type Slot = 'action' | 'bonus' | 'reaction' | 'free';
+type Slot = 'action' | 'bonus' | 'reaction' | 'free' | 'special';
 type SourceKey = 'basic' | 'weapon' | 'spell' | 'feature' | 'item' | 'custom';
 
 /** Seed grant IDs for free / no-action / on-hit / on-initiative triggers (ensures existing saves also classify into Free Actions). */
@@ -90,10 +91,11 @@ interface Entry {
 }
 
 const SLOT_META: Record<Slot, { label: string; icon: typeof Swords; tint: string }> = {
-  action:   { label: 'Actions',        icon: Swords,       tint: 'text-oxblood-deep' },
-  bonus:    { label: 'Bonus Actions',  icon: Zap,          tint: 'text-gold' },
-  reaction: { label: 'Reactions',      icon: ShieldAlert,  tint: 'text-royal' },
-  free:     { label: 'Free Actions',   icon: Sparkles,     tint: 'text-forest' },
+  action:   { label: 'Actions',            icon: Swords,       tint: 'text-oxblood-deep' },
+  bonus:    { label: 'Bonus Actions',      icon: Zap,          tint: 'text-gold' },
+  reaction: { label: 'Reactions',          icon: ShieldAlert,  tint: 'text-royal' },
+  free:     { label: 'Free Actions',       icon: Sparkles,     tint: 'text-forest' },
+  special:  { label: 'Rituals & Special',  icon: Clock,        tint: 'text-amber-900' },
 };
 
 const SOURCE_META: Record<SourceKey, { label: string }> = {
@@ -106,7 +108,7 @@ const SOURCE_META: Record<SourceKey, { label: string }> = {
 };
 
 const ALL_SOURCES: SourceKey[] = ['basic', 'weapon', 'spell', 'feature', 'item', 'custom'];
-const ALL_SLOTS: Slot[] = ['action', 'bonus', 'reaction', 'free'];
+const ALL_SLOTS: Slot[] = ['action', 'bonus', 'reaction', 'free', 'special'];
 
 export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   const library = useAppStore((s) => s.library);
@@ -141,6 +143,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       bonus: new Set(saved?.bonus ?? ALL_SOURCES),
       reaction: new Set(saved?.reaction ?? ALL_SOURCES),
       free: new Set(saved?.free ?? ALL_SOURCES),
+      special: new Set(saved?.special ?? ALL_SOURCES),
     };
   }, [c.uiPrefs?.actionEconomyFilters]);
 
@@ -163,6 +166,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         bonus: Array.from(slot === 'bonus' ? nextSlotSet : filters.bonus),
         reaction: Array.from(slot === 'reaction' ? nextSlotSet : filters.reaction),
         free: Array.from(slot === 'free' ? nextSlotSet : filters.free),
+        special: Array.from(slot === 'special' ? nextSlotSet : filters.special),
       },
     });
   };
@@ -222,12 +226,18 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         }
       : undefined;
 
-  const buckets: Record<Slot, Entry[]> = { action: [], bonus: [], reaction: [], free: [] };
+  const buckets: Record<Slot, Entry[]> = { action: [], bonus: [], reaction: [], free: [], special: [] };
 
   // Basic actions — sourced from the Library, filtered by character's enabledSources (or all when "Show sources" is ticked in Edit Mode)
   const visibleBasicActions = filterLibraryBySources(basicActions, 'basicActions', c, sheetEditMode && showSources);
   for (const rawBa of visibleBasicActions) {
-    if (rawBa.slot !== 'action' && rawBa.slot !== 'bonus' && rawBa.slot !== 'reaction' && rawBa.slot !== 'free') continue;
+    if (
+      rawBa.slot !== 'action' &&
+      rawBa.slot !== 'bonus' &&
+      rawBa.slot !== 'reaction' &&
+      rawBa.slot !== 'free' &&
+      rawBa.slot !== 'special'
+    ) continue;
     const localBa = c.basicActionOverrides?.[rawBa.id];
     const a = localBa ? { ...rawBa, ...localBa } : rawBa;
     const baSourcePack = getEntrySource(rawBa, 'basicActions');
@@ -335,8 +345,10 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         ? 'bonus'
         : rawSlot === 'reaction'
         ? 'reaction'
-        : rawSlot === 'free' || rawSlot === 'special'
+        : rawSlot === 'free'
         ? 'free'
+        : rawSlot === 'special'
+        ? 'special'
         : 'action';
     const b = actionBonus(a);
     const parts: string[] = [];
@@ -368,9 +380,10 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   for (const a of d.grantedActions ?? []) {
     const rawSlot = (a.actionTime ?? 'action') as ActionTime;
     const slot: Slot =
-      rawSlot === 'free' ||
-      rawSlot === 'special' ||
-      (a.grantRef?.grantId && KNOWN_FREE_GRANT_IDS.has(a.grantRef.grantId))
+      rawSlot === 'special'
+        ? 'special'
+        : rawSlot === 'free' ||
+          (a.grantRef?.grantId && KNOWN_FREE_GRANT_IDS.has(a.grantRef.grantId))
         ? 'free'
         : rawSlot === 'bonus'
         ? 'bonus'
@@ -546,7 +559,8 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
     if (t.includes('reaction')) return 'reaction';
     if (t.includes('bonus')) return 'bonus';
     if (t.includes('action')) return 'action';
-    return null;
+    // Irregular / long cast times (1 minute, 10 minutes, 1 hour, 8 hours, 24 hours, Ritual, Special)
+    return 'special';
   };
 
   const grantMetaByKey = new Map<
@@ -683,6 +697,8 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
 
     const parts: string[] = [];
     parts.push(s.level === 0 ? 'Cantrip' : `Lv ${s.level}`);
+    if (slot === 'special' && s.castingTime) parts.push(s.castingTime);
+    if (s.ritual) parts.push('Ritual');
     if (effectiveRange) parts.push(effectiveRange);
     if (s.concentration) parts.push('Concentration');
     if (buffNotes.length > 0) parts.push(...buffNotes);
@@ -727,13 +743,14 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       : 'Spell';
 
     const spellRes = findDerivedResource(d.specialResources, s.resourceCost);
-    buckets[slot].push({
+    const spellEntry: Entry = {
       key: `spell:${s.id}`,
       grantUses: s.grantUses,
       grantRef: s.grantRef,
       spellFreeId: !s.grantRef && s.freeUses?.formula ? s.id : undefined,
       name: s.name,
       sourceKey: 'spell',
+      sourcePack: s.sourcePack,
       source: displaySource,
       hoverSource,
       meta: parts.join(' · '),
@@ -741,7 +758,16 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       description: s.description,
       onEditDescription: (newText, saveToLib) =>
         saveSpellEdit(c.id, s.id, { name: s.name, description: newText }, saveToLib),
-    });
+    };
+    buckets[slot].push(spellEntry);
+    // Also list ritual-tagged combat spells (e.g. Detect Magic) under Rituals & Special so all rituals live together
+    if (s.ritual && slot !== 'special') {
+      buckets.special.push({
+        ...spellEntry,
+        key: `spell-ritual:${s.id}`,
+        meta: [`${s.castingTime} (+10 min Ritual)`, ...parts.filter((p) => p !== 'Ritual')].join(' · '),
+      });
+    }
   }
 
   // Drag-and-reorder state (columns + per-slot action cards) with live WYSIWYG preview
@@ -752,6 +778,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
     bonus: 'Bonus Actions',
     reaction: 'Reactions',
     free: 'Free Actions',
+    special: 'Rituals & Special',
   };
   const [dragArmedSlot, setDragArmedSlot] = useState<Slot | null>(null);
   const [draggedSlot, setDraggedSlot] = useState<Slot | null>(null);
@@ -830,6 +857,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
     ...buckets.bonus.map((e) => e.key),
     ...buckets.reaction.map((e) => e.key),
     ...buckets.free.map((e) => e.key),
+    ...buckets.special.map((e) => e.key),
   ];
   const allEntriesMinimized =
     allEntryKeys.length > 0 && allEntryKeys.every((k) => collapsedKeys.has(k));

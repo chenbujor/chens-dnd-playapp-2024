@@ -2432,7 +2432,9 @@ export const useAppStore = create<AppState>()(
           saves: entry?.saves ?? ['str', 'con'],
           builtin: false,
           ...(entry?.sourcePack ? { sourcePack: entry.sourcePack } : {}),
+          ...(entry?.hitDieByLevel?.length ? { hitDieByLevel: entry.hitDieByLevel } : {}),
           ...(entry?.resources?.length ? { resources: entry.resources } : {}),
+          ...(entry?.customTrackers?.length ? { customTrackers: entry.customTrackers } : {}),
           features: entry?.features ?? [],
           subclasses: entry?.subclasses ?? [],
         };
