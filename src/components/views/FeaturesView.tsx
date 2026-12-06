@@ -1469,7 +1469,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                           </span>
                         ) : max > 0 ? (
                           <span className="ml-0.5 rounded bg-forest/20 px-1 text-[0.6rem] uppercase tracking-wider font-semibold">
-                            Free {rem}/{max}{u?.reset && u.reset !== 'none' ? ` · ${u.reset === 'long' ? 'LR' : u.reset === 'short' ? 'SR' : u.reset}` : ''}
+                            Free {rem}/{max}{u?.resetLabel ? ` · ${u.resetLabel}` : u?.reset && u.reset !== 'none' ? ` · ${u.reset === 'long' ? 'LR' : u.reset === 'short' ? 'SR' : u.reset}` : ''}
                           </span>
                         ) : null}
                       </span>
@@ -1513,7 +1513,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                           </span>
                         ) : max > 0 ? (
                           <span className="rounded bg-forest/15 border border-forest/40 px-1 text-[0.6rem] uppercase tracking-wider font-semibold text-forest">
-                            Free {rem}/{max}{u?.reset && u.reset !== 'none' ? ` · ${u.reset === 'long' ? 'LR' : u.reset === 'short' ? 'SR' : u.reset}` : ''}
+                            Free {rem}/{max}{u?.resetLabel ? ` · ${u.resetLabel}` : u?.reset && u.reset !== 'none' ? ` · ${u.reset === 'long' ? 'LR' : u.reset === 'short' ? 'SR' : u.reset}` : ''}
                           </span>
                         ) : null}
                       </button>

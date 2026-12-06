@@ -61,6 +61,11 @@ export const GrantsEditor = ({ grants, onChange, availableResources }: Props) =>
       ...list,
       { id: uid(), kind: 'ability-choice', options: [...ABILITY_KEYS], value: 1 },
     ]);
+  const addAbilityFloor = () =>
+    onChange([
+      ...list,
+      { id: uid(), kind: 'ability-floor', ability: 'str', minValue: 16 },
+    ]);
   const addSkillProficiency = () =>
     onChange([
       ...list,
@@ -90,6 +95,9 @@ export const GrantsEditor = ({ grants, onChange, availableResources }: Props) =>
           </Button>
           <Button size="sm" variant="outline" onClick={addAbilityChoice} className="h-7 text-xs">
             <Plus className="h-3 w-3 mr-1" /> Stat Choice
+          </Button>
+          <Button size="sm" variant="outline" onClick={addAbilityFloor} className="h-7 text-xs" title="Set an ability score to at least N if not already higher">
+            <Plus className="h-3 w-3 mr-1" /> Stat Floor
           </Button>
           <Button size="sm" variant="outline" onClick={addSkillProficiency} className="h-7 text-xs">
             <Sparkles className="h-3 w-3 mr-1" /> Skill Prof / Exp
@@ -237,6 +245,37 @@ export const GrantsEditor = ({ grants, onChange, availableResources }: Props) =>
                           className="h-6 w-12 px-1 text-center font-mono text-xs bg-parchment"
                         />
                       )}
+                    </>
+                  )}
+                  {g.kind === 'ability-floor' && (
+                    <>
+                      <Sparkles className="h-3 w-3 text-oxblood-deep flex-shrink-0" />
+                      <span className="text-ink-faded">Stat Floor</span>
+                      <select
+                        value={g.ability}
+                        onChange={(e) => update(g.id, { ability: e.target.value as AbilityKey } as Partial<Grant>)}
+                        className="h-7 rounded border border-input bg-parchment px-1.5 text-xs"
+                      >
+                        {ABILITY_KEYS.map((ab) => (
+                          <option key={ab} value={ab}>
+                            {ab.toUpperCase()}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-[0.65rem] text-ink-faded">Min score:</span>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={30}
+                        value={g.minValue}
+                        onChange={(e) =>
+                          update(g.id, { minValue: Math.max(1, Math.min(30, parseInt(e.target.value || '10', 10))) } as Partial<Grant>)
+                        }
+                        className="h-7 w-16 text-xs text-center"
+                      />
+                      <span className="flex-1 italic text-[0.65rem] text-ink-faded">
+                        Raises score to at least {g.minValue} if lower.
+                      </span>
                     </>
                   )}
                   {g.kind === 'ability-choice' && (

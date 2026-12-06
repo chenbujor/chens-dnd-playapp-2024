@@ -9,6 +9,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAppStore } from '@/lib/store';
+import { filterLibraryBySources } from '@/lib/sources';
+import type { Character } from '@/lib/types';
 import type { SpeciesEntry } from '@/lib/types';
 import { formatSpellChoiceConstraints } from '@/lib/rules';
 import { buildGlossaryMap, type GlossaryEntry } from '@/lib/glossary';
@@ -45,6 +47,7 @@ export interface SpeciesSelectionResult {
 interface SpeciesPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  character?: Character;
   currentSpeciesName: string;
   currentChosenOptionsByFeatureId?: Record<string, string[]>;
   onSelectSpecies: (result: SpeciesSelectionResult) => void;
@@ -53,11 +56,17 @@ interface SpeciesPickerDialogProps {
 export const SpeciesPickerDialog = ({
   open,
   onOpenChange,
+  character,
   currentSpeciesName,
   currentChosenOptionsByFeatureId,
   onSelectSpecies,
 }: SpeciesPickerDialogProps) => {
-  const speciesList = useAppStore((s) => s.library.species) ?? [];
+  const allSpeciesList = useAppStore((s) => s.library.species) ?? [];
+  const [showAllSources, setShowAllSources] = useState(false);
+  const speciesList = useMemo(
+    () => filterLibraryBySources(allSpeciesList, 'species', character, showAllSources),
+    [allSpeciesList, character, showAllSources],
+  );
   const addLibraryEntry = useAppStore((s) => s.addLibraryEntry);
   const librarySpells = useAppStore((s) => s.library.spells) ?? [];
   const libraryGlossary = useAppStore((s) => s.library.glossary) ?? [];
@@ -201,6 +210,15 @@ export const SpeciesPickerDialog = ({
                   className="h-8 pl-8 text-xs bg-parchment-light border-ink/35"
                 />
               </div>
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[0.7rem] text-ink-faded cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAllSources}
+                  onChange={(e) => setShowAllSources(e.target.checked)}
+                  className="accent-oxblood"
+                />
+                <span>Show all sources</span>
+              </label>
               <div className="flex items-center justify-between px-0.5">
                 <span className="font-display text-[0.65rem] uppercase tracking-wider text-ink-faded">
                   Available Species ({filteredSpecies.length})

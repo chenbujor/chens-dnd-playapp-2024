@@ -9,6 +9,8 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAppStore } from '@/lib/store';
+import { filterLibraryBySources } from '@/lib/sources';
+import type { Character } from '@/lib/types';
 import {
   ABILITY_NAMES,
   type AbilityKey,
@@ -50,6 +52,7 @@ export interface BackgroundSelectionResult {
 interface BackgroundPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  character?: Character;
   currentBackgroundName: string;
   currentEquipmentChoice?: 'A' | 'B';
   currentToolChoice?: string;
@@ -63,12 +66,18 @@ const skillAbilityById = (id: string) =>
 export const BackgroundPickerDialog = ({
   open,
   onOpenChange,
+  character,
   currentBackgroundName,
   currentEquipmentChoice = 'A',
   currentToolChoice,
   onSelectBackground,
 }: BackgroundPickerDialogProps) => {
-  const backgrounds = useAppStore((s) => s.library.backgrounds) ?? [];
+  const allBackgrounds = useAppStore((s) => s.library.backgrounds) ?? [];
+  const [showAllSources, setShowAllSources] = useState(false);
+  const backgrounds = useMemo(
+    () => filterLibraryBySources(allBackgrounds, 'backgrounds', character, showAllSources),
+    [allBackgrounds, character, showAllSources],
+  );
   const addLibraryEntry = useAppStore((s) => s.addLibraryEntry);
   const librarySpells = useAppStore((s) => s.library.spells) ?? [];
   const libraryGlossary = useAppStore((s) => s.library.glossary) ?? [];
@@ -214,6 +223,15 @@ export const BackgroundPickerDialog = ({
                   className="h-8 pl-8 text-xs bg-parchment-light border-ink/35"
                 />
               </div>
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[0.7rem] text-ink-faded cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAllSources}
+                  onChange={(e) => setShowAllSources(e.target.checked)}
+                  className="accent-oxblood"
+                />
+                <span>Show all sources</span>
+              </label>
               <div className="flex items-center justify-between px-0.5">
                 <span className="font-display text-[0.65rem] uppercase tracking-wider text-ink-faded">
                   Available Backgrounds ({filteredBackgrounds.length})

@@ -1709,6 +1709,23 @@ const ClassesTab = () => {
                   {HIT_DICE.map((d) => <option key={d} value={d}>d{d}</option>)}
                 </select>
               </label>
+              <label className="flex flex-col text-ink-faded" title="Optional level-based Hit Die upgrades, e.g. 11:d10, 17:d12">
+                Hit Die Scaling
+                <Input
+                  defaultValue={(selected.hitDieByLevel ?? []).map((t) => `${t.level}:d${t.hitDie}`).join(', ')}
+                  key={`${selected.id}-hdbl-${(selected.hitDieByLevel ?? []).length}`}
+                  placeholder="e.g. 11:d10"
+                  onBlur={(e) => {
+                    const parsed = e.target.value
+                      .split(',')
+                      .map((part) => part.trim().match(/^(\d+)\s*[:=]\s*d?(6|8|10|12)$/i))
+                      .filter((m): m is RegExpMatchArray => Boolean(m))
+                      .map((m) => ({ level: parseInt(m[1], 10), hitDie: parseInt(m[2], 10) }));
+                    updateClass(selected.id, { hitDieByLevel: parsed.length > 0 ? parsed : undefined });
+                  }}
+                  className="mt-0.5 h-7 w-28 text-xs bg-parchment-light border-ink/40"
+                />
+              </label>
               <label className="flex flex-col text-ink-faded">
                 Caster
                 <select
@@ -2855,12 +2872,13 @@ const FeatureListEditor = ({
 // Basic Actions tab — the pool drawn into the Action Economy view
 // ---------------------------------------------------------------------------
 
-const BASIC_SLOTS: BasicActionEntry['slot'][] = ['action', 'bonus', 'reaction', 'free'];
+const BASIC_SLOTS: BasicActionEntry['slot'][] = ['action', 'bonus', 'reaction', 'free', 'special'];
 const BASIC_SLOT_LABEL: Record<BasicActionEntry['slot'], string> = {
   action: 'Action',
   bonus: 'Bonus Action',
   reaction: 'Reaction',
   free: 'Free Action',
+  special: 'Ritual / Special',
 };
 
 const BasicActionsTab = () => {

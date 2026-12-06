@@ -353,6 +353,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         : 'action';
     const b = actionBonus(a);
     const parts: string[] = [];
+    if (a.castTimeLabel) parts.push(a.castTimeLabel);
     if (a.range) parts.push(a.range);
     if (a.damageDice) parts.push(`${a.damageDice}${a.damageType ? ' ' + a.damageType : ''}`);
     if (a.saveAbility) parts.push(`Save ${a.saveAbility.toUpperCase()}${a.saveAbility2 ? '/' + a.saveAbility2.toUpperCase() : ''}`);
@@ -393,6 +394,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
         : 'action';
     const b = actionBonus(a as CharacterAction);
     const parts: string[] = [];
+    if (a.castTimeLabel) parts.push(a.castTimeLabel);
     if (a.range) parts.push(a.range);
     if (a.damageDice) parts.push(`${a.damageDice}${a.damageType ? ' ' + a.damageType : ''}`);
 
@@ -899,13 +901,11 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   };
 
   const handleSaveCustomActionToLibrary = (a: CharacterAction) => {
-    const slot: 'action' | 'bonus' | 'reaction' | 'free' =
-      a.actionTime === 'bonus' || a.actionTime === 'reaction'
+    const slot: Slot =
+      a.actionTime === 'bonus' || a.actionTime === 'reaction' || a.actionTime === 'free' || a.actionTime === 'special'
         ? a.actionTime
-        : a.actionTime === 'free' || a.actionTime === 'special'
-        ? 'free'
         : 'action';
-    const meta = [a.range, a.damageDice ? `${a.damageDice} ${a.damageType ?? ''}`.trim() : '']
+    const meta = [a.castTimeLabel, a.range, a.damageDice ? `${a.damageDice} ${a.damageType ?? ''}`.trim() : '']
       .filter(Boolean)
       .join(' · ');
     addLibraryEntry('basicActions', {
@@ -1478,8 +1478,21 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                                             <option value="bonus">Bonus Action</option>
                                             <option value="reaction">Reaction</option>
                                             <option value="free">Free Action</option>
+                                            <option value="special">Rituals &amp; Special</option>
                                           </select>
                                         </div>
+                                        {e.rawCustomAction.actionTime === 'special' && (
+                                          <Input
+                                            value={e.rawCustomAction.castTimeLabel ?? ''}
+                                            onChange={(ev) =>
+                                              updateAction(c.id, e.customActionId!, {
+                                                castTimeLabel: ev.target.value || undefined,
+                                              })
+                                            }
+                                            placeholder="Cast time (e.g. 10 minutes, 1 hour, Ritual)"
+                                            className="h-7 text-xs bg-parchment-light"
+                                          />
+                                        )}
                                         <div className="grid grid-cols-3 gap-1.5">
                                           <Input
                                             value={e.rawCustomAction.range ?? ''}
@@ -1622,7 +1635,9 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                                             />
                                             <span className="text-[0.62rem] uppercase tracking-wider text-ink-faded">
                                               {maxUses - curUsed}/{maxUses} left
-                                              {e.grantUses.reset && e.grantUses.reset !== 'none'
+                                              {e.grantUses.resetLabel
+                                                ? ` · ${e.grantUses.resetLabel}`
+                                                : e.grantUses.reset && e.grantUses.reset !== 'none'
                                                 ? ` · ${e.grantUses.reset} rest`
                                                 : ''}
                                             </span>

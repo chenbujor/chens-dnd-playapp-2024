@@ -20,6 +20,8 @@ import {
   type ResetType,
 } from '@/lib/types';
 import { useAppStore, uid } from '@/lib/store';
+import { filterLibraryBySources } from '@/lib/sources';
+import type { Character } from '@/lib/types';
 import { KeywordText } from '@/components/KeywordText';
 import { GrantsEditor } from '@/components/GrantsEditor';
 import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCostPicker';
@@ -58,6 +60,7 @@ interface ClassPickerDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   currentClassId: string;
+  character?: Character;
   characterLevel?: number;
   initialMode?: 'browse' | 'create';
   onSelectClass: (result: {
@@ -71,11 +74,17 @@ export const ClassPickerDialog = ({
   open,
   onOpenChange,
   currentClassId,
+  character,
   characterLevel = 1,
   initialMode = 'browse',
   onSelectClass,
 }: ClassPickerDialogProps) => {
-  const classes = useAppStore((s) => s.library.classes) ?? [];
+  const allClasses = useAppStore((s) => s.library.classes) ?? [];
+  const [showAllSources, setShowAllSources] = useState(false);
+  const classes = useMemo(
+    () => filterLibraryBySources(allClasses, 'classes', character, showAllSources),
+    [allClasses, character, showAllSources],
+  );
   const addClass = useAppStore((s) => s.addClass);
   const updateClass = useAppStore((s) => s.updateClass);
   const removeClass = useAppStore((s) => s.removeClass);
@@ -493,6 +502,15 @@ export const ClassPickerDialog = ({
                   className="h-8 pl-8 text-xs bg-parchment-light border-ink/35"
                 />
               </div>
+              <label className="mt-1.5 inline-flex items-center gap-1.5 text-[0.7rem] text-ink-faded cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={showAllSources}
+                  onChange={(e) => setShowAllSources(e.target.checked)}
+                  className="accent-oxblood"
+                />
+                <span>Show all sources</span>
+              </label>
               <div className="max-h-[55vh] overflow-y-auto space-y-1 pr-1">
                 {filteredClasses.map((cl) => {
                   const isSel = cl.id === activeClass?.id;

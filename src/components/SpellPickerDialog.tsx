@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useAppStore } from '@/lib/store';
+import { filterLibraryBySources } from '@/lib/sources';
 import {
   SPELL_SCHOOLS,
   type Character,
@@ -265,7 +266,12 @@ export const SpellPickerDialog = ({
   sourceGroups,
   onSelectGrantSpell,
 }: SpellPickerDialogProps) => {
-  const librarySpells = useAppStore((s) => s.library.spells) ?? [];
+  const allLibrarySpells = useAppStore((s) => s.library.spells) ?? [];
+  const [showAllSources, setShowAllSources] = useState(false);
+  const librarySpells = useMemo(
+    () => filterLibraryBySources(allLibrarySpells, 'spells', c, showAllSources),
+    [allLibrarySpells, c, showAllSources],
+  );
   const libraryClasses = useAppStore((s) => s.library.classes) ?? [];
   const copyFromLibrary = useAppStore((s) => s.copyFromLibrary);
   const removeSpell = useAppStore((s) => s.removeSpell);
@@ -840,6 +846,15 @@ export const SpellPickerDialog = ({
                 className="pl-8 h-8 text-sm bg-parchment-light"
               />
             </div>
+            <label className="inline-flex items-center gap-1.5 text-xs text-ink-faded cursor-pointer select-none shrink-0">
+              <input
+                type="checkbox"
+                checked={showAllSources}
+                onChange={(e) => setShowAllSources(e.target.checked)}
+                className="accent-oxblood"
+              />
+              <span>All sources</span>
+            </label>
 
             {/* Active Restriction Badge + Unlock Toggle */}
             {activeConstraints && (

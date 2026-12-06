@@ -37,6 +37,7 @@ import { ClassPickerDialog } from '@/components/ClassPickerDialog';
 import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
 import { CharacterSourcesDialog } from '@/components/CharacterSourcesDialog';
+import { ActiveCharacterSourcesProvider } from '@/components/KeywordText';
 import { cn } from '@/lib/utils';
 
 type ViewKey = 'dashboard' | 'features' | 'equipment' | 'grimoire' | 'actions' | 'notes' | 'classic';
@@ -186,6 +187,7 @@ const CharacterPage = () => {
   );
 
   return (
+    <ActiveCharacterSourcesProvider character={character}>
     <div className="min-h-screen pb-12">
       <header className="sticky top-0 z-30 border-b border-ink/20 bg-parchment/95 backdrop-blur">
         {/* Compact Mobile Header (< 640px) */}
@@ -752,6 +754,7 @@ const CharacterPage = () => {
       <ClassPickerDialog
         open={classDialogOpen}
         onOpenChange={setClassDialogOpen}
+        character={character}
         currentClassId={character.classId}
         characterLevel={character.level}
         initialMode={classDialogMode}
@@ -778,6 +781,7 @@ const CharacterPage = () => {
       <SpeciesPickerDialog
         open={speciesDialogOpen}
         onOpenChange={setSpeciesDialogOpen}
+        character={character}
         currentSpeciesName={character.species}
         currentChosenOptionsByFeatureId={(() => {
           const out: Record<string, string[]> = {};
@@ -814,6 +818,7 @@ const CharacterPage = () => {
       <BackgroundPickerDialog
         open={backgroundDialogOpen}
         onOpenChange={setBackgroundDialogOpen}
+        character={character}
         currentBackgroundName={character.background}
         currentEquipmentChoice={character.backgroundEquipmentChoice ?? 'A'}
         currentToolChoice={character.backgroundToolChoice}
@@ -856,6 +861,7 @@ const CharacterPage = () => {
         character={character}
       />
     </div>
+    </ActiveCharacterSourcesProvider>
   );
 };
 

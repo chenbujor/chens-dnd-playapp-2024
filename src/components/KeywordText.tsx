@@ -17,6 +17,25 @@ export const PopoverTriggerModeProvider = ({
     {children}
   </PopoverTriggerModeContext.Provider>
 );
+
+const ActiveCharacterSourcesContext = createContext<import('@/lib/types').Character | undefined>(undefined);
+
+/**
+ * Provides the active character so `KeywordText` and `FloatingEntryPopover`
+ * automatically resolve Glossary & Spell popovers in the character's `enabledSources` priority order.
+ */
+export const ActiveCharacterSourcesProvider = ({
+  character,
+  children,
+}: {
+  character: import('@/lib/types').Character | undefined;
+  children: ReactNode;
+}) => (
+  <ActiveCharacterSourcesContext.Provider value={character}>
+    {children}
+  </ActiveCharacterSourcesContext.Provider>
+);
+import { filterLibraryBySources } from '@/lib/sources';
 import {
   Popover, PopoverContent, PopoverTrigger,
 } from '@/components/ui/popover';
@@ -978,8 +997,17 @@ export const FloatingEntryPopover = ({
   triggerClassName?: string;
   trigger?: 'hover' | 'click';
 }) => {
-  const glossary = useAppStore((s) => s.library.glossary);
-  const spells = useAppStore((s) => s.library.spells);
+  const rawGlossary = useAppStore((s) => s.library.glossary);
+  const rawSpells = useAppStore((s) => s.library.spells);
+  const activeChar = useContext(ActiveCharacterSourcesContext);
+  const glossary = useMemo(
+    () => (activeChar ? filterLibraryBySources(rawGlossary, 'glossary', activeChar, false) : rawGlossary),
+    [rawGlossary, activeChar],
+  );
+  const spells = useMemo(
+    () => (activeChar ? filterLibraryBySources(rawSpells, 'spells', activeChar, false) : rawSpells),
+    [rawSpells, activeChar],
+  );
   const map = useMemo(() => buildGlossaryMap(glossary, spells), [glossary, spells]);
   const multiMap = useMemo(() => buildGlossaryMultiMap(glossary, spells), [glossary, spells]);
   const ctxMode = useContext(PopoverTriggerModeContext);
@@ -1394,8 +1422,17 @@ export const KeywordText = ({
   onTextChange?: (newText: string, saveToLibrary: boolean) => void;
   editLabel?: string;
 }) => {
-  const glossary = useAppStore((s) => s.library.glossary);
-  const spells = useAppStore((s) => s.library.spells);
+  const rawGlossary = useAppStore((s) => s.library.glossary);
+  const rawSpells = useAppStore((s) => s.library.spells);
+  const activeChar = useContext(ActiveCharacterSourcesContext);
+  const glossary = useMemo(
+    () => (activeChar ? filterLibraryBySources(rawGlossary, 'glossary', activeChar, false) : rawGlossary),
+    [rawGlossary, activeChar],
+  );
+  const spells = useMemo(
+    () => (activeChar ? filterLibraryBySources(rawSpells, 'spells', activeChar, false) : rawSpells),
+    [rawSpells, activeChar],
+  );
   const sheetEditMode = useAppStore((s) => s.sheetEditMode);
   const editSaveToLibrary = useAppStore((s) => s.editSaveToLibrary);
 

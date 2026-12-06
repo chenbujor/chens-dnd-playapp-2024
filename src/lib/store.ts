@@ -2264,16 +2264,24 @@ export const useAppStore = create<AppState>()(
             if (!Array.isArray(incList)) continue;
             const curList = (nextLib[cat] as any[]) ?? [];
             const byId = new Map(curList.map((e, idx) => [e.id, idx]));
-            const byName = new Map(curList.map((e, idx) => [(e.name ?? '').toLowerCase(), idx]));
+            const byNameAndSource = new Map(
+              curList.map((e, idx) => [
+                `${(e.name ?? '').trim().toLowerCase()}::${getEntrySource(e, cat).toLowerCase()}`,
+                idx,
+              ]),
+            );
             for (const entry of incList) {
               if (!entry || !entry.name) continue;
-              const existingIdx =
-                byId.get(entry.id) ?? byName.get((entry.name ?? '').toLowerCase());
+              const nameSourceKey = `${(entry.name ?? '').trim().toLowerCase()}::${getEntrySource(entry, cat).toLowerCase()}`;
+              const existingIdx = byId.get(entry.id) ?? byNameAndSource.get(nameSourceKey);
               if (existingIdx === undefined) {
+                const newIdx = curList.length;
                 curList.push(clone(entry));
+                if (entry.id) byId.set(entry.id, newIdx);
+                byNameAndSource.set(nameSourceKey, newIdx);
                 libraryEntriesAdded++;
               } else {
-                // Merge in updated non-builtin or richer entry
+                // Merge in updated non-builtin or richer entry (same id OR same name + sourcePack)
                 curList[existingIdx] = { ...curList[existingIdx], ...clone(entry) };
               }
             }
