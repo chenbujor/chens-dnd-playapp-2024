@@ -149,18 +149,24 @@ export const RestControls = ({ character: c, derived: d }: Props) => {
         <Moon className="mr-1.5 h-4 w-4" /> Long Rest
       </Button>
 
-      {lastRestSnap && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={handleUndoRest}
-          title={`Undo ${lastRestSnap.kind === 'long' ? 'Long Rest' : 'Short Rest'} (${new Date(lastRestSnap.timestamp).toLocaleTimeString()}) — restores exact HP, slots, hit dice & resources`}
-          className="h-9 px-2.5 text-xs border-oxblood/50 bg-oxblood/10 text-oxblood-deep hover:bg-oxblood/20 font-display"
-        >
-          <Undo2 className="mr-1 h-3.5 w-3.5" /> Undo Rest
-        </Button>
-      )}
+      <button
+        type="button"
+        onClick={handleUndoRest}
+        disabled={!lastRestSnap}
+        aria-label={lastRestSnap ? `Undo ${lastRestSnap.kind === 'long' ? 'Long Rest' : 'Short Rest'}` : 'Undo Rest'}
+        title={
+          lastRestSnap
+            ? `Undo ${lastRestSnap.kind === 'long' ? 'Long Rest' : 'Short Rest'} (${new Date(lastRestSnap.timestamp).toLocaleTimeString()})`
+            : undefined
+        }
+        className={
+          lastRestSnap
+            ? 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-oxblood/45 bg-oxblood/10 text-oxblood-deep hover:bg-oxblood/20 transition-opacity'
+            : 'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm opacity-0 pointer-events-none'
+        }
+      >
+        <Undo2 className="h-3.5 w-3.5" />
+      </button>
     </div>
   );
 };

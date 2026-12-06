@@ -126,6 +126,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   const saveItemEdit = useAppStore((s) => s.saveItemEdit);
   const saveSpellEdit = useAppStore((s) => s.saveSpellEdit);
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
+  const [showSources, setShowSources] = useState(false);
   const availableResources = useMemo(
     () => d.specialResources.map((r) => ({ id: r.id, name: r.name })),
     [d.specialResources],
@@ -785,7 +786,6 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   const [liveSlotOrder, setLiveSlotOrder] = useState<Slot[] | null>(null);
 
   const [dragArmedEntryKey, setDragArmedEntryKey] = useState<string | null>(null);
-  const [showSources, setShowSources] = useState(false);
   const [draggedEntry, setDraggedEntry] = useState<{ slot: Slot; key: string } | null>(null);
   const [liveEntryOrder, setLiveEntryOrder] = useState<string[] | null>(null);
 

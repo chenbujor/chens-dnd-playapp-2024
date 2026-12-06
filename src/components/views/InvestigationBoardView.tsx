@@ -293,6 +293,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const [showHiddenNodes, setShowHiddenNodes] = useState(false);
   const [showMinimap, setShowMinimap] = useState(true);
   const [showPinTray, setShowPinTray] = useState(false);
+  const [mobileInspectorExpanded, setMobileInspectorExpanded] = useState(false);
   const [showMapConfig, setShowMapConfig] = useState(false);
   const [showTransferBar, setShowTransferBar] = useState(false);
   const [transferTargetId, setTransferTargetId] = useState('');
@@ -927,17 +928,33 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     };
   }, []);
 
+  // Never show both Left Pin Tray and Right Inspector at the same time (keeps canvas clearly visible!)
+  useEffect(() => {
+    if (selectedNodeId || selectedEdgeId || (massEditEdgeIds && massEditEdgeIds.length > 0)) {
+      setShowPinTray(false);
+    } else {
+      setMobileInspectorExpanded(false);
+    }
+  }, [selectedNodeId, selectedEdgeId, massEditEdgeIds]);
+
   // Canvas pointer down -> pan, box select, or lasso select
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     if (pinchRef.current) return;
     if (e.button !== 0 && e.button !== 1) return;
-    if (connectingFromId || connectingFromIds) {
-      setConnectingFromId(null);
-      setConnectingFromIds(null);
-      return;
-    }
     const el = canvasRef.current;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+
+    // While connecting, allow dragging to pan/navigate across the board (only a clean tap without dragging cancels Connect Mode on pointerUp)
+    if (connectingFromId || connectingFromIds) {
+      panDragRef.current = {
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: viewport.x,
+        origY: viewport.y,
+        moved: false,
+      };
+      return;
+    }
 
     // Box or Lasso selection on left-click in Edit Mode
     if (sheetEditMode && e.button === 0 && (toolMode === 'box' || toolMode === 'lasso') && el) {
@@ -1243,9 +1260,14 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       const p = panDragRef.current;
       panDragRef.current = null;
       if (!p.moved) {
-        setSelectedNodeId(null);
-        setSelectedEdgeId(null);
-        setSelectedNodeIds(new Set());
+        if (connectingFromId || connectingFromIds) {
+          setConnectingFromId(null);
+          setConnectingFromIds(null);
+        } else {
+          setSelectedNodeId(null);
+          setSelectedEdgeId(null);
+          setSelectedNodeIds(new Set());
+        }
       } else {
         // Persist viewport (without cluttering undo history)
         updateActiveBoard((b) => ({ ...b, viewport }), false);
@@ -2808,7 +2830,17 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           <Button
             type="button"
             size="sm"
-            onClick={() => setShowPinTray((v) => !v)}
+            onClick={() => {
+              setShowPinTray((v) => {
+                const next = !v;
+                if (next) {
+                  setSelectedNodeId(null);
+                  setSelectedEdgeId(null);
+                  setMassEditEdgeIds(null);
+                }
+                return next;
+              });
+            }}
             className={cn(
               'h-7 px-2 text-xs gap-1 font-display',
               showPinTray
@@ -3064,9 +3096,9 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
       {/* Main Canvas + Side Drawers */}
       <div className="relative flex flex-1 min-h-[620px] h-[72vh] overflow-hidden">
-        {/* Left Pin / Create Tray (Edit Mode) */}
+        {/* Left Pin / Create Floating Overlay Drawer (Edit Mode) */}
         {sheetEditMode && showPinTray && (
-          <aside className="relative z-20 w-64 shrink-0 border-r border-ink/25 bg-parchment-light/95 flex flex-col overflow-hidden">
+          <aside className="absolute left-0 top-0 bottom-0 z-30 w-64 max-w-[85vw] border-r border-ink/30 bg-parchment-light/95 shadow-xl flex flex-col overflow-hidden">
             <div className="p-2 border-b border-ink/15 space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="font-display text-xs text-oxblood-deep">Pin or Create Cards</span>
@@ -4542,12 +4574,42 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               }
             }}
             className={cn(
-              'relative z-20 w-72 shrink-0 border-l bg-parchment-light/95 flex flex-col overflow-y-auto p-3 text-xs space-y-3 transition-colors',
+              'max-sm:absolute max-sm:inset-x-0 max-sm:bottom-0 max-sm:z-40 max-sm:w-full max-sm:border-l-0 max-sm:border-t-2 max-sm:border-oxblood/45 max-sm:shadow-2xl sm:relative sm:z-20 sm:w-72 shrink-0 border-l bg-parchment-light/95 flex flex-col overflow-y-auto p-3 text-xs space-y-3 transition-all',
+              mobileInspectorExpanded ? 'max-sm:max-h-[82%]' : 'max-sm:max-h-[45%]',
               selectedNode?.isDeck && (deckMenuDragOver || hoverDeckId === selectedNode.id)
                 ? 'border-l-2 border-oxblood bg-oxblood/5'
                 : 'border-ink/25',
             )}
           >
+            {/* Mobile bottom-sheet size toggle bar */}
+            <div className="sm:hidden flex items-center justify-between -mt-1 pb-1 border-b border-ink/15">
+              <button
+                type="button"
+                onClick={() => setMobileInspectorExpanded((e) => !e)}
+                className="inline-flex items-center gap-1 text-[0.68rem] font-display text-oxblood-deep"
+              >
+                {mobileInspectorExpanded ? (
+                  <>
+                    <ChevronDown className="h-3.5 w-3.5" /> Shrink Panel
+                  </>
+                ) : (
+                  <>
+                    <ChevronUp className="h-3.5 w-3.5" /> Expand Panel
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedNodeId(null);
+                  setSelectedEdgeId(null);
+                  setMassEditEdgeIds(null);
+                }}
+                className="inline-flex items-center gap-0.5 text-[0.68rem] text-ink-faded"
+              >
+                <X className="h-3.5 w-3.5" /> Close
+              </button>
+            </div>
             {selectedNode?.isDeck && (deckMenuDragOver || hoverDeckId === selectedNode.id) && (
               <div className="rounded-sm border-2 border-dashed border-oxblood bg-oxblood/10 px-2 py-2 text-center font-display text-xs text-oxblood-deep pointer-events-none">
                 Drop to add into "{selectedNode.title || 'Deck'}"

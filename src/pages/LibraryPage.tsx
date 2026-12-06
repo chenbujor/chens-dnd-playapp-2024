@@ -503,15 +503,15 @@ const LibraryPage = () => {
             {organizerOpen && (
               <div className="border-t border-ink/15 pt-2.5 space-y-2.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 w-full sm:w-auto">
                     <Input
                       value={newSourceName}
                       onChange={(e) => setNewSourceName(e.target.value)}
                       onKeyDown={(e) => { if (e.key === 'Enter') handleAddSourcePack(); }}
                       placeholder="New source name..."
-                      className="h-7 w-48 text-xs bg-parchment"
+                      className="h-7 flex-1 sm:flex-none sm:w-48 text-xs bg-parchment"
                     />
-                    <Button type="button" size="sm" onClick={handleAddSourcePack} className="h-7 px-2.5 text-xs bg-oxblood text-primary-foreground">
+                    <Button type="button" size="sm" onClick={handleAddSourcePack} className="h-7 px-2.5 text-xs bg-oxblood text-primary-foreground shrink-0">
                       <Plus className="h-3 w-3 mr-1" /> Add Source
                     </Button>
                   </div>
@@ -531,7 +531,7 @@ const LibraryPage = () => {
                     value={orgSearch}
                     onChange={(e) => setOrgSearch(e.target.value)}
                     placeholder="Search entries..."
-                    className="h-7 w-44 text-xs bg-parchment"
+                    className="h-7 w-full sm:w-44 text-xs bg-parchment"
                   />
                   <select
                     value={orgCategory}
