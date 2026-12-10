@@ -1,4 +1,14 @@
 import type { ClassEntry, CharacterFeature, FeatureOption } from './types';
+import { SEED_FEATS_2024 } from './featsSeed';
+
+const EPIC_BOON_OPTIONS: FeatureOption[] = SEED_FEATS_2024.filter((f) =>
+  f.id.startsWith('feat-boon-'),
+).map((f) => ({
+  id: `eb-${f.id.replace('feat-boon-', '')}`,
+  name: f.name,
+  description: f.description,
+  grants: f.grants,
+}));
 
 interface FeatureOptionsSpec {
   optionPrompt: string;
@@ -8,6 +18,17 @@ interface FeatureOptionsSpec {
   replaceBaseGrants?: boolean;
   options: FeatureOption[];
 }
+
+const CLASS_WEAPON_MASTERY_OPTIONS: FeatureOption[] = [
+  { id: 'wm-cleave', name: 'Cleave (Greataxe, Halberd)', description: 'On hit with a melee attack, make an extra melee attack against a second creature within 5 ft (no ability mod to damage unless negative; 1/turn).', weaponMasteryId: 'cleave' },
+  { id: 'wm-graze', name: 'Graze (Glaive, Greatsword)', description: 'When your attack roll misses a creature, deal damage equal to the ability modifier used to make the attack.', weaponMasteryId: 'graze' },
+  { id: 'wm-nick', name: 'Nick (Dagger, Light Hammer, Scimitar, Sickle)', description: 'Make the extra attack of the Light property as part of the Attack action instead of a Bonus Action (1/turn).', weaponMasteryId: 'nick' },
+  { id: 'wm-push', name: 'Push (Greatclub, Heavy Crossbow, Pike, Warhammer)', description: 'On hit, push a Large or smaller creature up to 10 feet straight away from you.', weaponMasteryId: 'push' },
+  { id: 'wm-sap', name: 'Sap (Flail, Longsword, Mace, Morningstar, Spear, War Pick)', description: 'On hit, the target has Disadvantage on its next attack roll before the start of your next turn.', weaponMasteryId: 'sap' },
+  { id: 'wm-slow', name: 'Slow (Club, Javelin, Light Crossbow, Longbow, Musket, Sling, Whip)', description: "On hit and damage, reduce the target's Speed by 10 feet until the start of your next turn.", weaponMasteryId: 'slow' },
+  { id: 'wm-topple', name: 'Topple (Battleaxe, Lance, Maul, Quarterstaff, Trident)', description: 'On hit, force the target to make a CON save (DC 8 + mod + PB) or fall Prone.', weaponMasteryId: 'topple' },
+  { id: 'wm-vex', name: 'Vex (Blowgun, Dart, Handaxe, Hand Crossbow, Pistol, Rapier, Shortbow, Shortsword)', description: 'On hit and damage, gain Advantage on your next attack roll against that creature before the end of your next turn.', weaponMasteryId: 'vex' },
+];
 
 const FIGHTING_STYLE_OPTIONS: FeatureOption[] = [
   {
@@ -45,12 +66,38 @@ const FIGHTING_STYLE_OPTIONS: FeatureOption[] = [
     name: 'Interception',
     description:
       'When a creature you can see hits another creature within 5 feet of you with an attack roll, you can take a Reaction to reduce the damage dealt to the target by 1d10 + your Proficiency Bonus (requires a Shield or a Simple/Martial weapon).',
+    grants: [
+      {
+        id: 'g-fs-interception',
+        kind: 'inline-action',
+        action: {
+          name: 'Interception (Reduce Damage)',
+          actionTime: 'reaction',
+          range: '5 ft',
+          damageDice: '1d10',
+          damageType: 'damage reduced (+PB)',
+          description: 'When a visible creature hits an ally within 5 ft, reduce the damage by 1d10 + PB (requires Shield or weapon).',
+        },
+      },
+    ],
   },
   {
     id: 'fs-protection',
     name: 'Protection',
     description:
       'When a creature you can see attacks a target other than you that is within 5 feet of you, you can take a Reaction to interpose your Shield and impose Disadvantage on attack rolls against that target until the start of your next turn.',
+    grants: [
+      {
+        id: 'g-fs-protection',
+        kind: 'inline-action',
+        action: {
+          name: 'Protection (Impose Disadvantage)',
+          actionTime: 'reaction',
+          range: '5 ft',
+          description: 'Interpose your Shield to impose Disadvantage on attack rolls against an ally within 5 ft until the start of your next turn.',
+        },
+      },
+    ],
   },
   {
     id: 'fs-thrown',
@@ -139,6 +186,18 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
         name: 'Eagle',
         description:
           'When you activate your Rage, you can take the Disengage and Dash actions as part of that Bonus Action. While your Rage is active, you can take a Bonus Action to take both of those actions.',
+        grants: [
+          {
+            id: 'g-wh-eagle-dash',
+            kind: 'inline-action',
+            action: {
+              name: 'Eagle Rage: Disengage & Dash (While Raging)',
+              actionTime: 'bonus',
+              range: 'Self',
+              description: 'While Raging, take both the Disengage and Dash actions as a Bonus Action.',
+            },
+          },
+        ],
       },
       {
         id: 'wh-rage-wolf',
@@ -245,6 +304,8 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
         name: 'Protector',
         description:
           'Trained for battle, you gain proficiency with Martial weapons and training with Heavy armor.',
+        armorProficiencies: ['Heavy Armor'],
+        weaponProficiencies: ['Martial Weapons'],
       },
       {
         id: 'do-thaumaturge',
@@ -307,6 +368,8 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
         name: 'Warden',
         description:
           'Trained for battle, you gain proficiency with Martial weapons and training with Medium armor.',
+        armorProficiencies: ['Medium Armor'],
+        weaponProficiencies: ['Martial Weapons'],
       },
     ],
   },
@@ -470,39 +533,82 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
     options: [
       { id: 'man-ambush', name: 'Ambush', description: 'When you make a Dexterity (Stealth) check or an Initiative roll, expend 1 Superiority Die and add the die to the roll.' },
       { id: 'man-bait-and-switch', name: 'Bait and Switch', description: 'Within 5 ft of a willing creature, expend 1 Superiority Die and spend 5 ft of movement to swap places; you or the ally gains AC bonus equal to the roll until the start of your next turn.' },
-      { id: 'man-commanders-strike', name: 'Commander\'s Strike', description: 'Forgo one of your attacks and use a Bonus Action + 1 Superiority Die to direct an ally to attack immediately as a Reaction, adding the Superiority Die to their damage.' },
+      {
+        id: 'man-commanders-strike',
+        name: "Commander's Strike",
+        description: 'Forgo one of your attacks and use a Bonus Action + 1 Superiority Die to direct an ally to attack immediately as a Reaction, adding the Superiority Die to their damage.',
+        grants: [{ id: 'g-man-cmd-strike', kind: 'inline-action', action: { name: "Commander's Strike (1 Superiority Die)", actionTime: 'bonus', range: 'Ally who can see/hear you', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'Forgo 1 attack to let an ally attack immediately as a Reaction, adding your Superiority Die to damage.' } }],
+      },
       { id: 'man-commanding-presence', name: 'Commanding Presence', description: 'When you make a Charisma (Intimidation, Performance, or Persuasion) check, expend 1 Superiority Die and add it to the roll.' },
       { id: 'man-disarming-attack', name: 'Disarming Attack', description: 'When you hit a creature, expend 1 Superiority Die to add it to the damage and force a STR save; on a fail, it drops one object it is holding.' },
       { id: 'man-distracting-strike', name: 'Distracting Strike', description: 'When you hit a creature, expend 1 Superiority Die to add it to damage; the next attack against the target by someone other than you has Advantage.' },
-      { id: 'man-evasive-footwork', name: 'Evasive Footwork', description: 'As a Bonus Action, expend 1 Superiority Die and take the Disengage action, adding the roll to your AC until the start of your next turn.' },
-      { id: 'man-feinting-attack', name: 'Feinting Attack', description: 'As a Bonus Action, expend 1 Superiority Die to feint against a creature within 5 ft; you have Advantage on your next attack against it this turn and add the die to damage on a hit.' },
+      {
+        id: 'man-evasive-footwork',
+        name: 'Evasive Footwork',
+        description: 'As a Bonus Action, expend 1 Superiority Die and take the Disengage action, adding the roll to your AC until the start of your next turn.',
+        grants: [{ id: 'g-man-evasive', kind: 'inline-action', action: { name: 'Evasive Footwork (1 Superiority Die)', actionTime: 'bonus', range: 'Self', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'Take Disengage and add Superiority Die to AC until the start of your next turn.' } }],
+      },
+      {
+        id: 'man-feinting-attack',
+        name: 'Feinting Attack',
+        description: 'As a Bonus Action, expend 1 Superiority Die to feint against a creature within 5 ft; you have Advantage on your next attack against it this turn and add the die to damage on a hit.',
+        grants: [{ id: 'g-man-feinting', kind: 'inline-action', action: { name: 'Feinting Attack (1 Superiority Die)', actionTime: 'bonus', range: '5 ft', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'Gain Advantage on your next attack against a target within 5 ft this turn and add Superiority Die to damage.' } }],
+      },
       { id: 'man-goading-attack', name: 'Goading Attack', description: 'When you hit a creature, expend 1 Superiority Die to add it to damage and force a WIS save; on a fail, it has Disadvantage on attacks against targets other than you.' },
-      { id: 'man-lunging-attack', name: 'Lunging Attack', description: 'As a Bonus Action, expend 1 Superiority Die and take the Dash action; if you move at least 5 ft straight before hitting with a melee attack, add the die to the damage.' },
+      {
+        id: 'man-lunging-attack',
+        name: 'Lunging Attack',
+        description: 'As a Bonus Action, expend 1 Superiority Die and take the Dash action; if you move at least 5 ft straight before hitting with a melee attack, add the die to the damage.',
+        grants: [{ id: 'g-man-lunging', kind: 'inline-action', action: { name: 'Lunging Attack (1 Superiority Die)', actionTime: 'bonus', range: 'Self', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'Dash as a Bonus Action; if you move 5+ ft straight before hitting in melee, add Superiority Die to damage.' } }],
+      },
       { id: 'man-maneuvering-attack', name: 'Maneuvering Attack', description: 'When you hit a creature, expend 1 Superiority Die to add it to damage and let one ally use its Reaction to move up to half its Speed without provoking Opportunity Attacks from the target.' },
       { id: 'man-menacing-attack', name: 'Menacing Attack', description: 'When you hit a creature, expend 1 Superiority Die to add it to damage and force a WIS save; on a fail, the target is Frightened of you until the end of your next turn.' },
-      { id: 'man-parry', name: 'Parry', description: 'When another creature damages you with a melee attack, take a Reaction and expend 1 Superiority Die to reduce the damage by the roll + your STR or DEX modifier.' },
+      {
+        id: 'man-parry',
+        name: 'Parry',
+        description: 'When another creature damages you with a melee attack, take a Reaction and expend 1 Superiority Die to reduce the damage by the roll + your STR or DEX modifier.',
+        grants: [{ id: 'g-man-parry', kind: 'inline-action', action: { name: 'Parry (1 Superiority Die)', actionTime: 'reaction', range: 'Self', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'Reduce melee attack damage taken by Superiority Die + STR or DEX mod.' } }],
+      },
       { id: 'man-precision-attack', name: 'Precision Attack', description: 'When you miss with an attack roll, expend 1 Superiority Die and add it to the attack roll, potentially turning the miss into a hit.' },
       { id: 'man-pushing-attack', name: 'Pushing Attack', description: 'When you hit a creature, expend 1 Superiority Die to add it to damage and force a STR save (Large or smaller) or push it up to 15 feet away.' },
-      { id: 'man-rally', name: 'Rally', description: 'As a Bonus Action, expend 1 Superiority Die to grant an ally within 30 feet Temporary Hit Points equal to the roll + half your Fighter level (round down).' },
-      { id: 'man-riposte', name: 'Riposte', description: 'When a creature misses you with a melee attack, take a Reaction and expend 1 Superiority Die to make one melee attack against it, adding the die to damage on a hit.' },
+      {
+        id: 'man-rally',
+        name: 'Rally',
+        description: 'As a Bonus Action, expend 1 Superiority Die to grant an ally within 30 feet Temporary Hit Points equal to the roll + half your Fighter level (round down).',
+        grants: [{ id: 'g-man-rally', kind: 'inline-action', action: { name: 'Rally (1 Superiority Die)', actionTime: 'bonus', range: '30 ft', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'Grant an ally within 30 ft Temp HP equal to Superiority Die + half Fighter level.' } }],
+      },
+      {
+        id: 'man-riposte',
+        name: 'Riposte',
+        description: 'When a creature misses you with a melee attack, take a Reaction and expend 1 Superiority Die to make one melee attack against it, adding the die to damage on a hit.',
+        grants: [{ id: 'g-man-riposte', kind: 'inline-action', action: { name: 'Riposte (1 Superiority Die)', actionTime: 'reaction', range: 'Melee', resourceCost: { resourceId: 'fighter-bm-combat-superiority', resourceName: 'Superiority Dice', amount: 1 }, description: 'When missed by a melee attack, make 1 melee attack as a Reaction and add Superiority Die to damage on hit.' } }],
+      },
       { id: 'man-sweeping-attack', name: 'Sweeping Attack', description: 'When you hit a creature with a melee weapon attack, expend 1 Superiority Die to deal damage equal to the roll to another creature within 5 ft if the original attack roll would hit it.' },
       { id: 'man-tactical-assessment', name: 'Tactical Assessment', description: 'When you make an Intelligence (History or Investigation) or Wisdom (Insight) check, expend 1 Superiority Die and add it to the roll.' },
       { id: 'man-trip-attack', name: 'Trip Attack', description: 'When you hit a creature, expend 1 Superiority Die to add it to damage and force a STR save (Large or smaller) or knock it Prone.' },
     ],
   },
   'fighter-bm-student-of-war': {
-    optionPrompt: 'Choose Student of War Skill Proficiency',
+    optionPrompt: "Choose Student of War Artisan's Tools Proficiency",
     optionChoicesCount: 1,
     options: [
-      { id: 'sow-acrobatics', name: 'Acrobatics', description: 'Gain proficiency in Acrobatics.', skillProficiencies: ['acrobatics'] },
-      { id: 'sow-animal-handling', name: 'Animal Handling', description: 'Gain proficiency in Animal Handling.', skillProficiencies: ['animal-handling'] },
-      { id: 'sow-athletics', name: 'Athletics', description: 'Gain proficiency in Athletics.', skillProficiencies: ['athletics'] },
-      { id: 'sow-history', name: 'History', description: 'Gain proficiency in History.', skillProficiencies: ['history'] },
-      { id: 'sow-insight', name: 'Insight', description: 'Gain proficiency in Insight.', skillProficiencies: ['insight'] },
-      { id: 'sow-intimidation', name: 'Intimidation', description: 'Gain proficiency in Intimidation.', skillProficiencies: ['intimidation'] },
-      { id: 'sow-perception', name: 'Perception', description: 'Gain proficiency in Perception.', skillProficiencies: ['perception'] },
-      { id: 'sow-persuasion', name: 'Persuasion', description: 'Gain proficiency in Persuasion.', skillProficiencies: ['persuasion'] },
-      { id: 'sow-survival', name: 'Survival', description: 'Gain proficiency in Survival.', skillProficiencies: ['survival'] },
+      { id: 'sow-alchemist', name: "Alchemist's Supplies", description: "Gain proficiency with Alchemist's Supplies.", toolProficiencies: ["Alchemist's Supplies"] },
+      { id: 'sow-brewer', name: "Brewer's Supplies", description: "Gain proficiency with Brewer's Supplies.", toolProficiencies: ["Brewer's Supplies"] },
+      { id: 'sow-calligrapher', name: "Calligrapher's Supplies", description: "Gain proficiency with Calligrapher's Supplies.", toolProficiencies: ["Calligrapher's Supplies"] },
+      { id: 'sow-carpenter', name: "Carpenter's Tools", description: "Gain proficiency with Carpenter's Tools.", toolProficiencies: ["Carpenter's Tools"] },
+      { id: 'sow-cartographer', name: "Cartographer's Tools", description: "Gain proficiency with Cartographer's Tools.", toolProficiencies: ["Cartographer's Tools"] },
+      { id: 'sow-cobbler', name: "Cobbler's Tools", description: "Gain proficiency with Cobbler's Tools.", toolProficiencies: ["Cobbler's Tools"] },
+      { id: 'sow-cook', name: "Cook's Utensils", description: "Gain proficiency with Cook's Utensils.", toolProficiencies: ["Cook's Utensils"] },
+      { id: 'sow-glassblower', name: "Glassblower's Tools", description: "Gain proficiency with Glassblower's Tools.", toolProficiencies: ["Glassblower's Tools"] },
+      { id: 'sow-jeweler', name: "Jeweler's Tools", description: "Gain proficiency with Jeweler's Tools.", toolProficiencies: ["Jeweler's Tools"] },
+      { id: 'sow-leatherworker', name: "Leatherworker's Tools", description: "Gain proficiency with Leatherworker's Tools.", toolProficiencies: ["Leatherworker's Tools"] },
+      { id: 'sow-mason', name: "Mason's Tools", description: "Gain proficiency with Mason's Tools.", toolProficiencies: ["Mason's Tools"] },
+      { id: 'sow-painter', name: "Painter's Supplies", description: "Gain proficiency with Painter's Supplies.", toolProficiencies: ["Painter's Supplies"] },
+      { id: 'sow-potter', name: "Potter's Tools", description: "Gain proficiency with Potter's Tools.", toolProficiencies: ["Potter's Tools"] },
+      { id: 'sow-smith', name: "Smith's Tools", description: "Gain proficiency with Smith's Tools.", toolProficiencies: ["Smith's Tools"] },
+      { id: 'sow-tinker', name: "Tinker's Tools", description: "Gain proficiency with Tinker's Tools.", toolProficiencies: ["Tinker's Tools"] },
+      { id: 'sow-weaver', name: "Weaver's Tools", description: "Gain proficiency with Weaver's Tools.", toolProficiencies: ["Weaver's Tools"] },
+      { id: 'sow-woodcarver', name: "Woodcarver's Tools", description: "Gain proficiency with Woodcarver's Tools.", toolProficiencies: ["Woodcarver's Tools"] },
     ],
   },
 
@@ -555,20 +661,6 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
   // =========================================================================
   // 7. RANGER & SUBCLASSES
   // =========================================================================
-  'ranger-deft-explorer': {
-    optionPrompt: 'Choose Skill for Expertise (Deft Explorer)',
-    optionChoicesCount: 1,
-    options: [
-      { id: 'de-animal-handling', name: 'Animal Handling', description: 'Gain Expertise in Animal Handling.', skillExpertises: ['animal-handling'] },
-      { id: 'de-athletics', name: 'Athletics', description: 'Gain Expertise in Athletics.', skillExpertises: ['athletics'] },
-      { id: 'de-insight', name: 'Insight', description: 'Gain Expertise in Insight.', skillExpertises: ['insight'] },
-      { id: 'de-investigation', name: 'Investigation', description: 'Gain Expertise in Investigation.', skillExpertises: ['investigation'] },
-      { id: 'de-nature', name: 'Nature', description: 'Gain Expertise in Nature.', skillExpertises: ['nature'] },
-      { id: 'de-perception', name: 'Perception', description: 'Gain Expertise in Perception.', skillExpertises: ['perception'] },
-      { id: 'de-stealth', name: 'Stealth', description: 'Gain Expertise in Stealth.', skillExpertises: ['stealth'] },
-      { id: 'de-survival', name: 'Survival', description: 'Gain Expertise in Survival.', skillExpertises: ['survival'] },
-    ],
-  },
   'ranger-fighting-style': {
     optionPrompt: 'Choose Ranger Fighting Style',
     optionChoicesCount: 1,
@@ -726,6 +818,18 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
         level: 1,
         description:
           'As a Bonus Action, conjure a pact weapon in your hand or bond with a magic weapon. You have proficiency with it, can use it as a Spellcasting Focus, can use your Charisma modifier for its attack and damage rolls, and can cause it to deal Necrotic, Psychic, or Radiant damage.',
+        grants: [
+          {
+            id: 'g-inv-pact-blade',
+            kind: 'inline-action',
+            action: {
+              name: 'Conjure / Bond Pact Weapon',
+              actionTime: 'bonus',
+              range: 'Self',
+              description: 'Conjure a Simple/Martial melee Pact Weapon or bond with a magic weapon (uses CHA, optional Necrotic/Psychic/Radiant damage).',
+            },
+          },
+        ],
       },
       {
         id: 'inv-pact-chain',
@@ -905,6 +1009,18 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
         name: 'Gaze of Two Minds (L5+)',
         level: 5,
         description: 'Use a Bonus Action to touch a willing creature and perceive through its senses, and you can cast spells as if you were in your space or the creature\'s space while within 60 feet.',
+        grants: [
+          {
+            id: 'g-inv-gaze-two-minds',
+            kind: 'inline-action',
+            action: {
+              name: 'Gaze of Two Minds',
+              actionTime: 'bonus',
+              range: 'Touch (60 ft link)',
+              description: 'Perceive through a willing creature\'s senses until the end of your next turn (extendable as a Bonus Action) and cast spells from its space within 60 ft.',
+            },
+          },
+        ],
       },
       {
         id: 'inv-investment-chain-master',
@@ -1039,7 +1155,6 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
     optionChoicesCount: 1,
     options: [
       { id: 'te-darkvision', name: 'Darkvision (120 ft)', description: 'You gain Darkvision with a range of 120 feet.' },
-      { id: 'te-ethereal', name: 'Ethereal Sight (60 ft)', description: 'You can see into the Ethereal Plane within 60 feet of yourself.' },
       { id: 'te-comprehension', name: 'Greater Comprehension', description: 'You can read any language.' },
       {
         id: 'te-invisibility',
@@ -1057,6 +1172,92 @@ export const FEATURE_OPTIONS_BY_ID: Record<string, FeatureOptionsSpec> = {
       },
     ],
   },
+
+  // =========================================================================
+  // WEAPON MASTERY CHOICES (Barbarian, Fighter, Paladin, Ranger, Rogue)
+  // =========================================================================
+  'barb-weapon-mastery': {
+    optionPrompt: 'Choose Active Weapon Masteries (Swap 1 on Long Rest)',
+    optionChoicesByLevel: [
+      { level: 1, count: 2 },
+      { level: 4, count: 3 },
+      { level: 10, count: 4 },
+    ],
+    options: CLASS_WEAPON_MASTERY_OPTIONS,
+  },
+  'fighter-weapon-mastery': {
+    optionPrompt: 'Choose Active Weapon Masteries (Swap 1 on Long Rest)',
+    optionChoicesByLevel: [
+      { level: 1, count: 3 },
+      { level: 4, count: 4 },
+      { level: 10, count: 5 },
+      { level: 16, count: 6 },
+    ],
+    options: CLASS_WEAPON_MASTERY_OPTIONS,
+  },
+  'paladin-weapon-mastery': {
+    optionPrompt: 'Choose Active Weapon Masteries (2, Swap on Long Rest)',
+    optionChoicesCount: 2,
+    options: CLASS_WEAPON_MASTERY_OPTIONS,
+  },
+  'ranger-weapon-mastery': {
+    optionPrompt: 'Choose Active Weapon Masteries (2, Swap on Long Rest)',
+    optionChoicesCount: 2,
+    options: CLASS_WEAPON_MASTERY_OPTIONS,
+  },
+  'rogue-weapon-mastery': {
+    optionPrompt: 'Choose Active Weapon Masteries (2, Swap on Long Rest)',
+    optionChoicesCount: 2,
+    options: CLASS_WEAPON_MASTERY_OPTIONS,
+  },
+
+  // Gloom Stalker L7 Iron Mind (WIS save, or INT/CHA fallback if already proficient)
+  'ranger-gs-iron-mind': {
+    optionPrompt: 'Choose Iron Mind Saving Throw Proficiency (WIS, or INT/CHA if already proficient in WIS)',
+    optionChoicesCount: 1,
+    options: [
+      { id: 'im-wis', name: 'Wisdom Saving Throws (Default)', description: 'Gain proficiency in Wisdom saving throws.', savingThrowProficiencies: ['wis'] },
+      { id: 'im-int', name: 'Intelligence Saving Throws (Fallback)', description: 'Choose if you already have Wisdom saving throw proficiency.', savingThrowProficiencies: ['int'] },
+      { id: 'im-cha', name: 'Charisma Saving Throws (Fallback)', description: 'Choose if you already have Wisdom saving throw proficiency.', savingThrowProficiencies: ['cha'] },
+    ],
+  },
+
+  // Illusionist L3 Improved Illusions (Minor Illusion, or different Wizard cantrip if already known)
+  'wizard-ill-improved-illusions': {
+    optionPrompt: 'Choose Improved Illusions Cantrip (Minor Illusion, or another Wizard cantrip if already known)',
+    optionChoicesCount: 1,
+    replaceBaseGrants: true,
+    options: [
+      {
+        id: 'ii-minor-illusion',
+        name: 'Minor Illusion (Default)',
+        description: 'Learn the Minor Illusion cantrip (always prepared).',
+        grants: [{ id: 'g-ill-minor', kind: 'spell', librarySpellId: 'minor-illusion', alwaysPrepared: true }],
+      },
+      {
+        id: 'ii-alt-cantrip',
+        name: 'Different Wizard Cantrip (Already Know Minor Illusion)',
+        description: 'Learn a different Wizard cantrip of your choice.',
+        grants: [{ id: 'g-ill-alt-cantrip', kind: 'spell-choice', constraints: { classes: ['Wizard'], minLevel: 0, maxLevel: 0 }, alwaysPrepared: true }],
+      },
+    ],
+  },
+
+  // =========================================================================
+  // LEVEL 19 EPIC BOON PICKERS (All 12 Classes)
+  // =========================================================================
+  'barb-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'bard-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'cleric-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'druid-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'fighter-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'monk-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'paladin-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'ranger-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'rogue-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'sorcerer-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'warlock-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
+  'wizard-epic-boon': { optionPrompt: 'Choose Level 19 Epic Boon Feat', optionChoicesCount: 1, options: EPIC_BOON_OPTIONS },
 };
 
 const enrichFeatureWithOptions = (f: CharacterFeature): CharacterFeature => {

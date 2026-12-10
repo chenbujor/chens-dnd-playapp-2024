@@ -960,6 +960,8 @@ export const deriveCharacter = (
     notes: 'Melee · 5 ft · Damage, Grapple, or Shove',
   };
   let hasMartialArts = false;
+  let hasDazzlingFootwork = false;
+  let hasEldritchMaster = false;
   let hasEmpoweredStrikes = false;
   let hasElementalAttunement = false;
   let activeElementalType = '';
@@ -1067,16 +1069,32 @@ export const deriveCharacter = (
     if (
       fId === 'sorcerer-dr-resilience' ||
       fLower === 'draconic resilience' ||
-      fId === 'bard-dance-footwork' ||
+      fId === 'bard-dance-dazzling' ||
       fLower === 'dazzling footwork'
     ) {
       unarmoredAcCandidate = Math.max(
         unarmoredAcCandidate,
         10 + abilityMod(eff.dex) + abilityMod(eff.cha),
       );
-      if (fId === 'bard-dance-footwork' || fLower === 'dazzling footwork') {
-        hasMartialArts = true;
+      if (fId === 'bard-dance-dazzling' || fLower === 'dazzling footwork') {
+        hasDazzlingFootwork = true;
       }
+    }
+
+    // Bard L2: Jack of All Trades -> +floor(PB/2) to non-proficient skills
+    if (fId === 'bard-jack-of-all-trades' || fLower === 'jack of all trades') {
+      const halfPb = Math.floor(pb / 2);
+      if (halfPb > 0) {
+        b.skills = b.skills ?? {};
+        for (const sk of SKILLS) {
+          if ((effectiveSkills[sk.id] ?? 'none') === 'none') {
+            b.skills[sk.id] = (b.skills[sk.id] ?? 0) + halfPb;
+          }
+        }
+      }
+    }
+    if (fId === 'bard-dance-leading-evasion' || fLower === 'leading evasion') {
+      addUniqueEntry(saveNotes, 'Leading Evasion: 0 damage on successful DEX save, half on fail (shared within 5 ft)', fName);
     }
 
     // Class & Subclass Passive Bonuses, Resistances, Immunities, Senses & Movement Notes
@@ -1089,11 +1107,12 @@ export const deriveCharacter = (
     if (fId === 'druid-land-natures-ward' || fLower === "nature's ward") {
       addUniqueEntry(immunities, 'Poisoned', fName);
     }
-    if (fId === 'druid-moon-lunar-radiance' || fLower === 'lunar radiance') {
-      addUniqueEntry(resistances, 'Radiant (in Wild Shape)', fName);
-    }
     if (fId === 'druid-sea-aquatic' || fLower === 'aquatic affinity') {
       addUniqueEntry(movementNotes, `Swim Speed ${effectiveSpeed} ft`, fName);
+    }
+    if (fId === 'druid-sea-stormborn' || fLower === 'stormborn') {
+      addUniqueEntry(resistances, 'Cold, Lightning & Thunder (while Wrath of the Sea active)', fName);
+      addUniqueEntry(movementNotes, `Fly Speed ${effectiveSpeed} ft (while Wrath of the Sea active)`, fName);
     }
     if (fId === 'druid-stars-full' || fLower === 'full of stars') {
       addUniqueEntry(resistances, 'Bludgeoning, Piercing & Slashing (in Starry Form)', fName);
@@ -1101,8 +1120,11 @@ export const deriveCharacter = (
     if (fId === 'cleric-war-avatar' || fLower === 'avatar of battle') {
       addUniqueEntry(resistances, 'Bludgeoning, Piercing & Slashing', fName);
     }
-    if (fId === 'fighter-champ-athlete' || fLower === 'remarkable athlete') {
+    if (fId === 'fighter-champ-remarkable-athlete' || fLower === 'remarkable athlete') {
       addUniqueEntry(saveNotes, 'Advantage on Initiative rolls & Athletics checks', fName);
+    }
+    if (fId === 'fighter-champ-survivor' || fLower === 'survivor') {
+      addUniqueEntry(saveNotes, 'Defy Death: Advantage on Death Saves (18–20 counts as 20)', fName);
     }
     if (fId === 'fighter-psi-guarded-mind' || (fLower === 'guarded mind' && f.source === 'class')) {
       addUniqueEntry(resistances, 'Psychic', fName);
@@ -1130,6 +1152,10 @@ export const deriveCharacter = (
         fName,
       );
     }
+    if (fId === 'monk-elem-epitome' || fLower === 'elemental epitome') {
+      addUniqueEntry(resistances, 'Acid, Cold, Fire, Lightning or Thunder (while Elemental Attunement active)', fName);
+      addUniqueEntry(movementNotes, '+20 ft Speed on Step of the Wind (while Elemental Attunement active)', fName);
+    }
     // Paladin L6: Aura of Protection -> +max(1, CHA mod) to all 6 saving throws
     if (fId === 'paladin-aura-protection' || fLower === 'aura of protection') {
       const auraBonus = Math.max(1, abilityMod(eff.cha));
@@ -1155,6 +1181,9 @@ export const deriveCharacter = (
     if (fId === 'ranger-roving' || fLower === 'roving') {
       addUniqueEntry(movementNotes, `Climb & Swim Speed ${effectiveSpeed} ft`, fName);
     }
+    if (fId === 'ranger-feral-senses' || fLower === 'feral senses') {
+      addUniqueEntry(senses, 'Blindsight 30 ft', fName);
+    }
     // Ranger Fey Wanderer L3: Otherworldly Glamour -> +max(1, WIS mod) to all Charisma checks
     if (fId === 'ranger-fw-otherworldly-glamour' || fLower === 'otherworldly glamour') {
       const wisBonus = Math.max(1, abilityMod(eff.wis));
@@ -1162,6 +1191,9 @@ export const deriveCharacter = (
       for (const chaSkill of ['deception', 'intimidation', 'performance', 'persuasion']) {
         b.skills[chaSkill] = (b.skills[chaSkill] ?? 0) + wisBonus;
       }
+    }
+    if (fId === 'ranger-fw-beguiling-twist' || fLower === 'beguiling twist') {
+      addUniqueEntry(saveNotes, 'Advantage on saves vs. Charmed or Frightened', fName);
     }
     // Ranger Gloom Stalker L3: Dread Ambusher -> +max(1, WIS mod) to Initiative
     if (fId === 'ranger-gs-dread-ambusher' || fLower === 'dread ambusher') {
@@ -1177,6 +1209,12 @@ export const deriveCharacter = (
     if (fId === 'rogue-reliable-talent' || fLower === 'reliable talent') {
       addUniqueEntry(saveNotes, 'Reliable Talent: d20 rolls of 9 or lower count as 10 on proficient skills/tools', fName);
     }
+    if (fId === 'rogue-elusive' || fLower === 'elusive') {
+      addUniqueEntry(saveNotes, 'Elusive: No attack roll has Advantage against you unless Incapacitated', fName);
+    }
+    if (fId === 'rogue-assn-assassinate' || fLower === 'assassinate') {
+      addUniqueEntry(saveNotes, 'Advantage on Initiative rolls', fName);
+    }
     if (fId === 'rogue-thf-second-story' || fLower === 'second-story work') {
       addUniqueEntry(movementNotes, `Climb Speed ${effectiveSpeed} ft · Jump uses DEX`, fName);
     }
@@ -1184,11 +1222,32 @@ export const deriveCharacter = (
       addUniqueEntry(resistances, 'Psychic', fName);
       addUniqueEntry(saveNotes, 'Advantage on saves vs. Charmed or Frightened', fName);
     }
+    if (fId === 'warlock-eldritch-master' || fLower === 'eldritch master') {
+      hasEldritchMaster = true;
+    }
+    if (fId === 'warlock-fey-beguiling-defenses' || fLower === 'beguiling defenses') {
+      addUniqueEntry(immunities, 'Charmed', fName);
+    }
     if (fId === 'warlock-cel-radiant-soul' || fLower === 'radiant soul') {
       addUniqueEntry(resistances, 'Radiant', fName);
     }
-    if (fId === 'warlock-goo-clairvoyant-combatant' || fId === 'warlock-goo-thought-shield') {
+    if (fId === 'warlock-goo-thought-shield' || fLower === 'thought shield') {
       addUniqueEntry(resistances, 'Psychic', fName);
+    }
+    // Feature option passive senses & save notes (Warlock Invocations, Diviner Third Eye)
+    if (f.chosenOptionIds?.length) {
+      if (f.chosenOptionIds.includes('inv-eldritch-mind')) {
+        addUniqueEntry(saveNotes, 'Advantage on CON saves to maintain Concentration', 'Eldritch Mind');
+      }
+      if (f.chosenOptionIds.includes('inv-devils-sight')) {
+        addUniqueEntry(senses, "Devil's Sight 120 ft (see normally in Dim Light & magical/nonmagical Darkness)", "Devil's Sight");
+      }
+      if (f.chosenOptionIds.includes('inv-witch-sight')) {
+        addUniqueEntry(senses, 'Truesight 30 ft', 'Witch Sight');
+      }
+      if (f.chosenOptionIds.includes('te-darkvision')) {
+        addUniqueEntry(senses, 'Darkvision 120 ft', 'The Third Eye');
+      }
     }
     if (fId === 'wizard-abj-spell-resistance' || fLower === 'spell resistance') {
       addUniqueEntry(resistances, 'Damage from Spells', fName);
@@ -1346,8 +1405,23 @@ export const deriveCharacter = (
   }
 
   // Upgrade Unarmed Strike if character has Monk's Martial Arts or Dance Bard's Dazzling Footwork
-  if (hasMartialArts || c.classId === 'monk') {
-    const maSides = c.level >= 17 ? 12 : c.level >= 11 ? 10 : c.level >= 5 ? 8 : 6;
+  if (hasMartialArts || hasDazzlingFootwork || c.classId === 'monk') {
+    const isDanceBardOnly = hasDazzlingFootwork && !hasMartialArts && c.classId !== 'monk';
+    const maSides = isDanceBardOnly
+      ? c.level >= 15
+        ? 12
+        : c.level >= 10
+        ? 10
+        : c.level >= 5
+        ? 8
+        : 6
+      : c.level >= 17
+      ? 12
+      : c.level >= 11
+      ? 10
+      : c.level >= 5
+      ? 8
+      : 6;
     const bestAb: AbilityKey = eff.dex >= eff.str ? 'dex' : 'str';
     const dmgType = hasEmpoweredStrikes ? 'bludgeoning / force' : 'bludgeoning';
     const elemNote = hasElementalAttunement
@@ -1358,7 +1432,7 @@ export const deriveCharacter = (
       ability: bestAb,
       damageType: dmgType,
       notes: `Melee · 5 ft · ${bestAb.toUpperCase()} for Attack, Damage, Grapple & Shove (DC ${8 + pb + abilityMod(eff[bestAb])})${hasEmpoweredStrikes ? ' · Deal Force or Bludgeoning damage' : ''}${elemNote}`,
-      source: c.classId === 'bard' ? 'Dazzling Footwork' : 'Martial Arts',
+      source: isDanceBardOnly ? 'Dazzling Footwork' : 'Martial Arts',
     };
   }
 
@@ -1378,7 +1452,7 @@ export const deriveCharacter = (
   const formulaCtx = { pb, level: c.level, abilities: eff };
   const maSides = c.level >= 17 ? 12 : c.level >= 11 ? 10 : c.level >= 5 ? 8 : 6;
   const bardSides = c.level >= 15 ? 12 : c.level >= 10 ? 10 : c.level >= 5 ? 8 : 6;
-  const supSides = c.level >= 15 ? 12 : c.level >= 7 ? 10 : 8;
+  const supSides = c.level >= 18 ? 12 : c.level >= 10 ? 10 : 8;
   const psiSides = c.level >= 17 ? 12 : c.level >= 11 ? 10 : c.level >= 5 ? 8 : 6;
   const rageDmg = c.level >= 16 ? 4 : c.level >= 9 ? 3 : 2;
 
@@ -1435,7 +1509,8 @@ export const deriveCharacter = (
     },
     'cleric-light-warding-flare': {
       name: 'Warding Flare',
-      rechargeNote: 'Short or Long Rest',
+      rechargeNote: c.level >= 6 ? 'Short or Long Rest (Improved)' : 'Long Rest',
+      overrideReset: c.level >= 6 ? 'short' : 'long',
     },
     'cleric-war-priest': {
       name: 'War Priest (Bonus Attack)',
@@ -1540,7 +1615,9 @@ export const deriveCharacter = (
     },
     'warlock-magical-cunning': {
       name: 'Magical Cunning',
-      dieBadge: `+${Math.ceil((pact?.count ?? 2) / 2)} Pact Slots`,
+      dieBadge: hasEldritchMaster
+        ? `All ${pact?.count ?? 4} Pact Slots (Eldritch Master)`
+        : `+${Math.ceil((pact?.count ?? 2) / 2)} Pact Slots`,
       rechargeNote: '1 / Long Rest',
       isPrimary: true,
     },

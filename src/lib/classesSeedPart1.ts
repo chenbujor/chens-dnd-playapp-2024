@@ -1009,6 +1009,7 @@ export const CLASSES_PART_1: ClassEntry[] = [
             sourceLabel: 'College of Valor',
             level: 3,
             reset: 'none',
+            proficiencyGrants: { armor: ['Medium Armor', 'Shields'], weapons: ['Martial Weapons'] },
             description:
               'You gain proficiency with Martial weapons and training with Medium armor and Shields. In addition, you can use a Simple or Martial weapon as a Spellcasting Focus to cast spells from your Bard spell list.',
           },
@@ -1582,6 +1583,19 @@ export const CLASSES_PART_1: ClassEntry[] = [
             reset: 'none',
             description:
               'You can expend a use of your Channel Divinity to cast *Shield of Faith* or *Spiritual Weapon* rather than expending a spell slot. When you cast either spell in this way, the spell doesn\'t require Concentration. Instead the spell lasts for 1 minute.',
+            grants: [
+              {
+                id: 'g-war-gods-blessing',
+                kind: 'inline-action',
+                action: {
+                  name: "Channel Divinity: War God's Blessing (No Conc. Shield of Faith / Spiritual Weapon)",
+                  actionTime: 'bonus',
+                  range: '60 ft',
+                  resourceCost: { resourceId: 'cleric-channel-divinity', resourceName: 'Channel Divinity', amount: 1 },
+                  description: 'Expend 1 Channel Divinity to cast Shield of Faith or Spiritual Weapon without a spell slot or Concentration (lasts 1 minute).',
+                },
+              },
+            ],
           },
           {
             id: 'cleric-war-avatar',
@@ -1745,7 +1759,8 @@ export const CLASSES_PART_1: ClassEntry[] = [
         source: 'class',
         sourceLabel: 'Druid',
         level: 20,
-        reset: 'none',
+        usesFormula: '1',
+        reset: 'long',
         description:
           'The vitality of nature constantly blooms within you:\n• *Evergreen Wild Shape:* Whenever you roll Initiative and have no uses of Wild Shape left, you regain one expended use of it.\n• *Nature Magician:* You can convert uses of Wild Shape into a spell slot (no action required). Choose a number of your unexpended uses of Wild Shape and convert them into a single spell slot, with each use contributing 2 spell levels (once per Long Rest).\n• *Longevity:* You age only 1 year for every 10 years that pass.',
       },
@@ -2405,6 +2420,24 @@ export const CLASSES_PART_1: ClassEntry[] = [
             reset: 'none',
             description:
               'You gain proficiency with one type of Artisan\'s Tools of your choice, and you gain proficiency in one skill of your choice from the skills available to Fighters at level 1.',
+            grants: [
+              {
+                id: 'g-bm-sow-skill',
+                kind: 'skill-proficiency',
+                tier: 'prof',
+                options: [
+                  'acrobatics',
+                  'animal-handling',
+                  'athletics',
+                  'history',
+                  'insight',
+                  'intimidation',
+                  'perception',
+                  'persuasion',
+                  'survival',
+                ],
+              },
+            ],
           },
           {
             id: 'fighter-bm-know-your-enemy',
@@ -2650,6 +2683,7 @@ export const CLASSES_PART_1: ClassEntry[] = [
               {
                 id: 'g-psi-telekinetic-move',
                 kind: 'inline-action',
+                uses: { formula: '1', reset: 'short' },
                 action: {
                   name: 'Telekinetic Movement (1/SR Free or 1 Die)',
                   actionTime: 'action',
@@ -2673,6 +2707,7 @@ export const CLASSES_PART_1: ClassEntry[] = [
               {
                 id: 'g-psi-leap',
                 kind: 'inline-action',
+                uses: { formula: '1', reset: 'short' },
                 action: {
                   name: 'Psi-Powered Leap (1/SR Free or 1 Die)',
                   actionTime: 'bonus',

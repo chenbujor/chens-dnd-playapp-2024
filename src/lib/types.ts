@@ -100,6 +100,12 @@ export interface FeatureOption {
   skillProfOrExpertise?: string[];
   /** Optional tool proficiencies granted when selected (e.g. Crafter, Musician, Skilled) */
   toolProficiencies?: string[];
+  /** Optional armor proficiencies granted when selected (e.g. Cleric Protector, Druid Warden) */
+  armorProficiencies?: string[];
+  /** Optional weapon proficiencies granted when selected (e.g. Cleric Protector, Druid Warden) */
+  weaponProficiencies?: string[];
+  /** Optional saving throw proficiencies granted when selected (e.g. Gloom Stalker Iron Mind) */
+  savingThrowProficiencies?: AbilityKey[];
   /** Optional damage resistances granted when selected (e.g. Boon of Energy Resistance) */
   resistances?: string[];
   /** Optional damage resistances ignored when selected (e.g. Elemental Adept) */

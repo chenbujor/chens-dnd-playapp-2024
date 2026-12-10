@@ -101,6 +101,7 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
   const [customSubclassName, setCustomSubclassName] = useState('');
   const [browseSubclassesOpen, setBrowseSubclassesOpen] = useState(false);
   const [showAllOptionsFor, setShowAllOptionsFor] = useState<Record<string, boolean>>({});
+  const [showAllExpertSkillsFor, setShowAllExpertSkillsFor] = useState<Record<string, boolean>>({});
   const [previewMode, setPreviewMode] = useChoicePreviewMode();
 
   const collapsedGroups = useMemo(
@@ -1313,7 +1314,18 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                       {skillChoiceGrants.map((g, idx) => {
                         const allowedIds =
                           g.options && g.options.length > 0 ? g.options : SKILLS.map((s) => s.id);
-                        const allowedSkills = SKILLS.filter((s) => allowedIds.includes(s.id));
+                        const baseAllowedSkills = SKILLS.filter((s) => allowedIds.includes(s.id));
+                        const isExpertChoice = g.tier === 'expert';
+                        const expertKey = `${f.id}:${g.id}`;
+                        const showAllExpert = Boolean(showAllExpertSkillsFor[expertKey]);
+                        const allowedSkills =
+                          isExpertChoice && !showAllExpert
+                            ? baseAllowedSkills.filter(
+                                (sk) =>
+                                  g.chosenSkillId === sk.id ||
+                                  (d.effectiveSkills[sk.id] ?? 'none') === 'prof',
+                              )
+                            : baseAllowedSkills;
                         const tierBadge =
                           g.tier === 'expert'
                             ? 'Expertise (+2×PB)'
@@ -1334,43 +1346,70 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
                                   · {tierBadge}
                                 </span>
                               </span>
-                              {g.chosenSkillId && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleSetGrantSkillChoice(f.id, g.id, undefined)}
-                                  className="text-[0.65rem] text-ink-faded hover:text-oxblood-deep underline"
-                                >
-                                  Clear
-                                </button>
-                              )}
+                              <div className="flex items-center gap-2">
+                                {isExpertChoice && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setShowAllExpertSkillsFor((prev) => ({
+                                        ...prev,
+                                        [expertKey]: !prev[expertKey],
+                                      }))
+                                    }
+                                    className="text-[0.65rem] text-ink-faded hover:text-ink underline"
+                                    title={
+                                      showAllExpert
+                                        ? 'Filter back to proficient skills without Expertise'
+                                        : 'Show all skills (homebrew override)'
+                                    }
+                                  >
+                                    {showAllExpert ? 'Proficient only' : 'Show all'}
+                                  </button>
+                                )}
+                                {g.chosenSkillId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSetGrantSkillChoice(f.id, g.id, undefined)}
+                                    className="text-[0.65rem] text-ink-faded hover:text-oxblood-deep underline"
+                                  >
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
                             </div>
                             <div className="flex flex-wrap gap-1 max-h-32 overflow-y-auto pr-1">
-                              {allowedSkills.map((sk) => {
-                                const active = g.chosenSkillId === sk.id;
-                                const effTier = d.effectiveSkills[sk.id] ?? 'none';
-                                return (
-                                  <button
-                                    key={sk.id}
-                                    type="button"
-                                    onClick={() => handleSetGrantSkillChoice(f.id, g.id, sk.id)}
-                                    className={cn(
-                                      'inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-display transition-all',
-                                      active
-                                        ? 'border-forest bg-forest text-primary-foreground shadow-sm font-semibold'
-                                        : 'border-oxblood/40 bg-parchment-light text-ink hover:bg-oxblood/10',
-                                    )}
-                                    title={`${sk.name} (${sk.ability.toUpperCase()}) · Current: ${effTier}`}
-                                  >
-                                    {active && <CheckCircle2 className="h-3 w-3 shrink-0" />}
-                                    <span>{sk.name}</span>
-                                    {effTier !== 'none' && !active && (
-                                      <span className="text-[0.58rem] uppercase opacity-70">
-                                        ({effTier === 'expert' ? 'Exp' : 'Prof'})
-                                      </span>
-                                    )}
-                                  </button>
-                                );
-                              })}
+                              {allowedSkills.length === 0 ? (
+                                <span className="text-[0.68rem] italic text-ink-faded">
+                                  No proficient skills without Expertise yet — pick your skill proficiencies first, or click Show all.
+                                </span>
+                              ) : (
+                                allowedSkills.map((sk) => {
+                                  const active = g.chosenSkillId === sk.id;
+                                  const effTier = d.effectiveSkills[sk.id] ?? 'none';
+                                  return (
+                                    <button
+                                      key={sk.id}
+                                      type="button"
+                                      onClick={() => handleSetGrantSkillChoice(f.id, g.id, sk.id)}
+                                      className={cn(
+                                        'inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-xs font-display transition-all',
+                                        active
+                                          ? 'border-forest bg-forest text-primary-foreground shadow-sm font-semibold'
+                                          : 'border-oxblood/40 bg-parchment-light text-ink hover:bg-oxblood/10',
+                                      )}
+                                      title={`${sk.name} (${sk.ability.toUpperCase()}) · Current: ${effTier}`}
+                                    >
+                                      {active && <CheckCircle2 className="h-3 w-3 shrink-0" />}
+                                      <span>{sk.name}</span>
+                                      {effTier !== 'none' && !active && (
+                                        <span className="text-[0.58rem] uppercase opacity-70">
+                                          ({effTier === 'expert' ? 'Exp' : 'Prof'})
+                                        </span>
+                                      )}
+                                    </button>
+                                  );
+                                })
+                              )}
                             </div>
                           </div>
                         );

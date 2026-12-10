@@ -38,6 +38,7 @@ import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
 import { CharacterSourcesDialog } from '@/components/CharacterSourcesDialog';
 import { ActiveCharacterSourcesProvider } from '@/components/KeywordText';
+import { RollEngineTrigger } from '@/components/RollEngineFloating';
 import { cn } from '@/lib/utils';
 
 type ViewKey = 'dashboard' | 'features' | 'equipment' | 'grimoire' | 'actions' | 'notes' | 'classic';
@@ -231,6 +232,7 @@ const CharacterPage = () => {
             >
               <Share2 className="h-3.5 w-3.5" />
             </button>
+            <RollEngineTrigger compact />
             {editModeButton(true)}
           </div>
 
@@ -571,7 +573,8 @@ const CharacterPage = () => {
             </div>
             <RestControls character={character} derived={derived} />
 
-            {/* Top-Right Global Edit Mode Tick (fixed position) */}
+            {/* Top-Right Roll Engine & Global Edit Mode Tick */}
+            <RollEngineTrigger />
             {editModeButton(false)}
           </div>
           )}
@@ -671,6 +674,7 @@ const CharacterPage = () => {
                   >
                     <Terminal className="h-3.5 w-3.5" /> Console
                   </button>
+                  <RollEngineTrigger compact />
                   {editModeButton(true)}
                 </>
               )}

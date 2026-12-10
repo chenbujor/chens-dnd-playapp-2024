@@ -484,8 +484,8 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       const nameL = a.name.toLowerCase();
       const findRes = (match: (r: typeof d.specialResources[number]) => boolean) =>
         d.specialResources.find(match);
-      const focusMatch = nameL.match(/(\d+)\s*focus\s*pt/);
-      const sorcMatch = nameL.match(/(\d+)\s*(?:sorcery\s*pt|sp)/);
+      const focusMatch = nameL.match(/(\d+)(?:\+|–\d+|-\d+)?\s*focus\s*pt/);
+      const sorcMatch = nameL.match(/(\d+)(?:\+|–\d+|-\d+)?\s*(?:sorcery\s*pt|sp)/);
       if (focusMatch || a.grantRef?.grantId === 'g-monk-deflect') {
         resourceSpend = buildResourceSpend(
           findRes((r) => r.name === 'Focus Points'),

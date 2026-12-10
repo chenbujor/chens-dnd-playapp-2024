@@ -340,21 +340,37 @@ export function applyFeatureProficiencyGrants(
 
   for (const f of featuresToApply) {
     const pg = f.proficiencyGrants;
-    if (!pg) continue;
-    for (const a of pg.armor ?? []) addUniqueStr(profs.armor, a);
-    for (const w of pg.weapons ?? []) addUniqueStr(profs.weapons, w);
-    for (const t of pg.tools ?? []) addUniqueStr(profs.tools, t);
-    for (const st of pg.savingThrows ?? []) {
-      if (!nextSaves.includes(st)) {
-        nextSaves.push(st);
-        changed = true;
+    if (pg) {
+      for (const a of pg.armor ?? []) addUniqueStr(profs.armor, a);
+      for (const w of pg.weapons ?? []) addUniqueStr(profs.weapons, w);
+      for (const t of pg.tools ?? []) addUniqueStr(profs.tools, t);
+      for (const st of pg.savingThrows ?? []) {
+        if (!nextSaves.includes(st)) {
+          nextSaves.push(st);
+          changed = true;
+        }
+      }
+      if (pg.allSkills) {
+        for (const sk of SKILLS) {
+          if (nextSkills[sk.id] !== 'prof' && nextSkills[sk.id] !== 'expert') {
+            nextSkills[sk.id] = 'prof';
+            changed = true;
+          }
+        }
       }
     }
-    if (pg.allSkills) {
-      for (const sk of SKILLS) {
-        if (nextSkills[sk.id] !== 'prof' && nextSkills[sk.id] !== 'expert') {
-          nextSkills[sk.id] = 'prof';
-          changed = true;
+    if (f.options && f.chosenOptionIds?.length) {
+      for (const optId of f.chosenOptionIds) {
+        const opt = f.options.find((o) => o.id === optId);
+        if (!opt) continue;
+        for (const a of opt.armorProficiencies ?? []) addUniqueStr(profs.armor, a);
+        for (const w of opt.weaponProficiencies ?? []) addUniqueStr(profs.weapons, w);
+        for (const t of opt.toolProficiencies ?? []) addUniqueStr(profs.tools, t);
+        for (const st of opt.savingThrowProficiencies ?? []) {
+          if (!nextSaves.includes(st)) {
+            nextSaves.push(st);
+            changed = true;
+          }
         }
       }
     }
@@ -1443,22 +1459,24 @@ export const useAppStore = create<AppState>()(
           if (!target) return s;
 
           // Skill proficiencies/expertises on chosen options are derived dynamically in `resolveGrants` & `deriveCharacter`
-          // with the strict non-stacking rule. Tool proficiencies are added to `proficiencies.tools`.
+          // with the strict non-stacking rule. Armor, weapon & tool proficiencies are added to `proficiencies`.
           const nextTools = [...(cur.proficiencies?.tools ?? [])];
-          let toolsChanged = false;
+          const nextArmor = [...(cur.proficiencies?.armor ?? [])];
+          const nextWeapons = [...(cur.proficiencies?.weapons ?? [])];
+          let profsChanged = false;
+          const addUniq = (arr: string[], raw: string) => {
+            const trimmed = raw.trim();
+            if (trimmed && !arr.some((x) => x.trim().toLowerCase() === trimmed.toLowerCase())) {
+              arr.push(trimmed);
+              profsChanged = true;
+            }
+          };
           for (const optId of chosenOptionIds) {
             const opt = target.options?.find((o) => o.id === optId);
             if (!opt) continue;
-            for (const tool of opt.toolProficiencies ?? []) {
-              const trimmed = tool.trim();
-              if (
-                trimmed &&
-                !nextTools.some((t) => t.trim().toLowerCase() === trimmed.toLowerCase())
-              ) {
-                nextTools.push(trimmed);
-                toolsChanged = true;
-              }
-            }
+            for (const tool of opt.toolProficiencies ?? []) addUniq(nextTools, tool);
+            for (const armor of opt.armorProficiencies ?? []) addUniq(nextArmor, armor);
+            for (const weapon of opt.weaponProficiencies ?? []) addUniq(nextWeapons, weapon);
           }
 
           // For non-auto features with options, also merge selected option grants into f.grants
@@ -1475,8 +1493,13 @@ export const useAppStore = create<AppState>()(
 
           const nextChar: Character = {
             ...cur,
-            proficiencies: toolsChanged
-              ? { ...(cur.proficiencies ?? {}), tools: nextTools }
+            proficiencies: profsChanged
+              ? {
+                  ...(cur.proficiencies ?? {}),
+                  armor: nextArmor,
+                  weapons: nextWeapons,
+                  tools: nextTools,
+                }
               : cur.proficiencies,
             features: cur.features.map((f) =>
               f.id === fid

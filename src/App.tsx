@@ -3,6 +3,7 @@ import { BrowserRouter, HashRouter, Route, Routes } from 'react-router-dom';
 import { Toaster as Sonner } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initGoogleDriveAutoSync } from '@/lib/googleDriveSync';
+import { RollEngineFloating } from '@/components/RollEngineFloating';
 import Library from './pages/Library';
 import NotFound from './pages/NotFound';
 import CharacterPage from './pages/CharacterPage';
@@ -28,6 +29,7 @@ const App = () => {
           <Route path="/library" element={<LibraryPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        <RollEngineFloating />
       </Router>
     </TooltipProvider>
   );

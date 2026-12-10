@@ -368,6 +368,22 @@ export const CLASSES_PART_2: ClassEntry[] = [
             reset: 'none',
             description:
               'Immediately after you cast *Divine Smite*, you can expend one use of your Channel Divinity and distribute Temporary Hit Points to creatures of your choice within 30 feet of yourself, which can include you. The total number of Temporary Hit Points equals 2d8 plus your Paladin level, divided among the chosen creatures however you like.',
+            grants: [
+              {
+                id: 'g-glory-inspiring-smite',
+                kind: 'inline-action',
+                action: {
+                  name: 'Channel Divinity: Inspiring Smite (After Divine Smite)',
+                  actionTime: 'free',
+                  range: '30 ft',
+                  damageDice: '2d8',
+                  damageType: 'temp HP (+Paladin level)',
+                  resourceCost: { resourceId: 'paladin-channel-divinity', resourceName: 'Channel Divinity', amount: 1 },
+                  description:
+                    'Immediately after casting Divine Smite, expend 1 Channel Divinity to distribute 2d8 + Paladin level Temp HP among chosen creatures within 30 ft.',
+                },
+              },
+            ],
           },
           {
             id: 'paladin-glory-peerless-athlete',
@@ -739,6 +755,9 @@ export const CLASSES_PART_2: ClassEntry[] = [
         reset: 'none',
         description:
           'Thanks to your travels, you gain the following benefits:\n• *Expertise:* Choose one of your skill proficiencies with which you lack Expertise. You gain Expertise in that skill.\n• *Languages:* You know two languages of your choice.',
+        grants: [
+          { id: 'g-ranger-deft-exp', kind: 'skill-proficiency', tier: 'expert', level: 2 },
+        ],
       },
       {
         id: 'ranger-fighting-style',
@@ -1114,9 +1133,6 @@ export const CLASSES_PART_2: ClassEntry[] = [
             sourceLabel: 'Gloom Stalker',
             level: 7,
             reset: 'none',
-            proficiencyGrants: {
-              savingThrows: ['wis'],
-            },
             description:
               'You have honed your ability to resist the mind-altering powers of your prey. You gain proficiency in Wisdom saving throws. If you already have this proficiency, you instead gain proficiency in Intelligence or Charisma saving throws (your choice).',
           },
@@ -1575,6 +1591,7 @@ export const CLASSES_PART_2: ClassEntry[] = [
             sourceLabel: 'Assassin',
             level: 3,
             reset: 'none',
+            proficiencyGrants: { tools: ['Disguise Kit', "Poisoner's Kit"] },
             description:
               'You gain a Disguise Kit and a Poisoner\'s Kit, and you have proficiency with them.',
           },
@@ -2543,8 +2560,7 @@ export const CLASSES_PART_2: ClassEntry[] = [
         source: 'class',
         sourceLabel: 'Warlock',
         level: 20,
-        usesFormula: '1',
-        reset: 'long',
+        reset: 'none',
         description:
           'When you use your Magical Cunning feature, you regain all your expended Pact Magic spell slots.',
       },
@@ -2711,6 +2727,7 @@ export const CLASSES_PART_2: ClassEntry[] = [
                   range: '60 ft',
                   damageDice: '1d6',
                   damageType: 'healing',
+                  resourceCost: { resourceId: 'warlock-cel-healing-light', resourceName: 'Healing Light Pool', amount: 1 },
                   description:
                     'Spend up to CHA mod (min 1) d6s from your Healing Light pool (1 + Warlock level d6s) to heal a visible creature within 60 ft.',
                 },
@@ -2747,6 +2764,22 @@ export const CLASSES_PART_2: ClassEntry[] = [
             reset: 'long',
             description:
               'When you or an ally within 60 feet of you is about to make a Death Saving Throw, you can unleash radiant energy to save the creature. The creature regains Hit Points equal to half its Hit Point maximum and can end the Prone condition on itself. Each creature of your choice that is within 30 feet of the creature must make a Constitution saving throw against your spell save DC. On a failed save, a creature takes 2d8 + your Charisma modifier Radiant damage and has the Blinded condition until the end of the current turn. On a successful save, it takes half as much damage only. Once you use this feature, you can\'t use it again until you finish a Long Rest.',
+            grants: [
+              {
+                id: 'g-cel-searing-vengeance',
+                kind: 'inline-action',
+                action: {
+                  name: 'Searing Vengeance (Save from Death Save)',
+                  actionTime: 'free',
+                  range: '60 ft (30-ft AoE)',
+                  ability: 'cha',
+                  saveAbility: 'con',
+                  damageDice: '2d8',
+                  damageType: 'Radiant (+CHA, Blinded on fail)',
+                  description: 'When you or an ally within 60 ft is about to roll a Death Save: target regains half max HP & stands up; chosen enemies within 30 ft make a CON save or take 2d8 + CHA Radiant & Blinded until end of turn (half on save).',
+                },
+              },
+            ],
           },
         ],
       },
@@ -2818,6 +2851,22 @@ export const CLASSES_PART_2: ClassEntry[] = [
             reset: 'long',
             description:
               'Once per turn when you hit a creature with an attack roll, you can try to instantly transport the target through the Lower Planes. The target must succeed on a Charisma saving throw against your spell save DC, or the target disappears and hurtles through a nightmare landscape. The target takes 8d10 Psychic damage if it isn\'t a Fiend, and it has the Incapacitated condition until the end of your next turn, when it returns to the space it previously occupied or the nearest unoccupied space. Once you use this feature, you can\'t use it again until you finish a Long Rest unless you expend a Pact Magic spell slot (no action required) to restore your use of it.',
+            grants: [
+              {
+                id: 'g-fnd-hurl',
+                kind: 'inline-action',
+                action: {
+                  name: 'Hurl Through Hell (On Hit)',
+                  actionTime: 'free',
+                  range: 'Hit target',
+                  ability: 'cha',
+                  saveAbility: 'cha',
+                  damageDice: '8d10',
+                  damageType: 'Psychic (Incapacitated until end of next turn)',
+                  description: 'Once per turn on attack hit: CHA save or banish target through Lower Planes (8d10 Psychic to non-Fiends & Incapacitated until end of your next turn). 1/LR or recharge with a Pact Slot.',
+                },
+              },
+            ],
           },
         ],
       },
@@ -3072,8 +3121,15 @@ export const CLASSES_PART_2: ClassEntry[] = [
             description:
               'Choose two Wizard spells from the Abjuration school, each of which must be no higher than level 2, and add them to your spellbook for free. In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Abjuration school to your spellbook for free.',
             grants: [
-              { id: 'g-abj-s1', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
-              { id: 'g-abj-s2', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s1', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s2', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s5', kind: 'spell-choice', level: 5, constraints: { minLevel: 1, maxLevel: 3, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s7', kind: 'spell-choice', level: 7, constraints: { minLevel: 1, maxLevel: 4, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s9', kind: 'spell-choice', level: 9, constraints: { minLevel: 1, maxLevel: 5, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s11', kind: 'spell-choice', level: 11, constraints: { minLevel: 1, maxLevel: 6, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s13', kind: 'spell-choice', level: 13, constraints: { minLevel: 1, maxLevel: 7, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s15', kind: 'spell-choice', level: 15, constraints: { minLevel: 1, maxLevel: 8, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
+              { id: 'g-abj-s17', kind: 'spell-choice', level: 17, constraints: { minLevel: 1, maxLevel: 9, classes: ['Wizard'], schools: ['Abjuration'] }, alwaysPrepared: true },
             ],
           },
           {
@@ -3151,8 +3207,15 @@ export const CLASSES_PART_2: ClassEntry[] = [
             description:
               'Choose two Wizard spells from the Divination school, each of which must be no higher than level 2, and add them to your spellbook for free. In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Divination school to your spellbook for free.',
             grants: [
-              { id: 'g-div-s1', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
-              { id: 'g-div-s2', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s1', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s2', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s5', kind: 'spell-choice', level: 5, constraints: { minLevel: 1, maxLevel: 3, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s7', kind: 'spell-choice', level: 7, constraints: { minLevel: 1, maxLevel: 4, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s9', kind: 'spell-choice', level: 9, constraints: { minLevel: 1, maxLevel: 5, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s11', kind: 'spell-choice', level: 11, constraints: { minLevel: 1, maxLevel: 6, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s13', kind: 'spell-choice', level: 13, constraints: { minLevel: 1, maxLevel: 7, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s15', kind: 'spell-choice', level: 15, constraints: { minLevel: 1, maxLevel: 8, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
+              { id: 'g-div-s17', kind: 'spell-choice', level: 17, constraints: { minLevel: 1, maxLevel: 9, classes: ['Wizard'], schools: ['Divination'] }, alwaysPrepared: true },
             ],
           },
           {
@@ -3232,8 +3295,15 @@ export const CLASSES_PART_2: ClassEntry[] = [
             description:
               'Choose two Wizard spells from the Evocation school, each of which must be no higher than level 2, and add them to your spellbook for free. In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Evocation school to your spellbook for free.',
             grants: [
-              { id: 'g-evo-s1', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
-              { id: 'g-evo-s2', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s1', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s2', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s5', kind: 'spell-choice', level: 5, constraints: { minLevel: 1, maxLevel: 3, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s7', kind: 'spell-choice', level: 7, constraints: { minLevel: 1, maxLevel: 4, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s9', kind: 'spell-choice', level: 9, constraints: { minLevel: 1, maxLevel: 5, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s11', kind: 'spell-choice', level: 11, constraints: { minLevel: 1, maxLevel: 6, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s13', kind: 'spell-choice', level: 13, constraints: { minLevel: 1, maxLevel: 7, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s15', kind: 'spell-choice', level: 15, constraints: { minLevel: 1, maxLevel: 8, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
+              { id: 'g-evo-s17', kind: 'spell-choice', level: 17, constraints: { minLevel: 1, maxLevel: 9, classes: ['Wizard'], schools: ['Evocation'] }, alwaysPrepared: true },
             ],
           },
           {
@@ -3294,8 +3364,15 @@ export const CLASSES_PART_2: ClassEntry[] = [
             description:
               'Choose two Wizard spells from the Illusion school, each of which must be no higher than level 2, and add them to your spellbook for free. In addition, whenever you gain access to a new level of spell slots in this class, you can add one Wizard spell from the Illusion school to your spellbook for free.',
             grants: [
-              { id: 'g-ill-s1', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
-              { id: 'g-ill-s2', kind: 'spell-choice', constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s1', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s2', kind: 'spell-choice', level: 3, constraints: { minLevel: 1, maxLevel: 2, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s5', kind: 'spell-choice', level: 5, constraints: { minLevel: 1, maxLevel: 3, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s7', kind: 'spell-choice', level: 7, constraints: { minLevel: 1, maxLevel: 4, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s9', kind: 'spell-choice', level: 9, constraints: { minLevel: 1, maxLevel: 5, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s11', kind: 'spell-choice', level: 11, constraints: { minLevel: 1, maxLevel: 6, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s13', kind: 'spell-choice', level: 13, constraints: { minLevel: 1, maxLevel: 7, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s15', kind: 'spell-choice', level: 15, constraints: { minLevel: 1, maxLevel: 8, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
+              { id: 'g-ill-s17', kind: 'spell-choice', level: 17, constraints: { minLevel: 1, maxLevel: 9, classes: ['Wizard'], schools: ['Illusion'] }, alwaysPrepared: true },
             ],
           },
           {

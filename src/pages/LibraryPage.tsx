@@ -109,6 +109,7 @@ import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCo
 import { WeaponAmmoEditor } from '@/components/WeaponAmmoControls';
 import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
+import { RollEngineTrigger } from '@/components/RollEngineFloating';
 import { cn } from '@/lib/utils';
 import type {
   GlossaryTerm, SpellEntry, CharacterFeature, FeatureOption, InventoryItem,
@@ -395,7 +396,10 @@ const LibraryPage = () => {
   return (
     <LibrarySourceContext.Provider value={{ sourceFilter, allSources, matchesSource }}>
     <div className="min-h-screen pb-12">
-      <header className="border-b border-ink/20 bg-gradient-aged">
+      <header className="relative border-b border-ink/20 bg-gradient-aged">
+        <div className="absolute right-3 top-3 z-10">
+          <RollEngineTrigger compact />
+        </div>
         <div className="container py-6 space-y-3">
           <Link to="/" className="inline-flex items-center gap-1 text-sm text-ink-faded hover:text-oxblood-deep">
             <ArrowLeft className="h-4 w-4" /> Character Vault

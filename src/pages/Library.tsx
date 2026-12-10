@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { CharacterCreatorDialog } from '@/components/CharacterCreatorDialog';
 import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
+import { RollEngineTrigger } from '@/components/RollEngineFloating';
 
 const Library = () => {
   const navigate = useNavigate();
@@ -78,7 +79,10 @@ const Library = () => {
 
   return (
     <div className="min-h-screen">
-      <header className="border-b border-ink/20 bg-gradient-aged">
+      <header className="relative border-b border-ink/20 bg-gradient-aged">
+        <div className="absolute right-3 top-3 z-10">
+          <RollEngineTrigger compact />
+        </div>
         <div className="container py-5 sm:py-10">
           <div className="flex flex-col items-center gap-1.5 sm:gap-2 text-center">
             <Sparkles className="h-6 w-6 sm:h-7 sm:w-7 text-oxblood-deep" />
