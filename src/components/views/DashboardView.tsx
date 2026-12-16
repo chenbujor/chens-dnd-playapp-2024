@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { KeywordText } from '@/components/KeywordText';
 import { WeaponAmmoCounter } from '@/components/WeaponAmmoControls';
 import { HiddenPanelsBar, HidePanelButton, useHiddenPanels } from '@/components/HiddenPanelsBar';
+import { CompanionsPanel } from '@/components/CompanionsPanel';
 import { WEAPON_MASTERIES } from '@/lib/srd';
 import { cn } from '@/lib/utils';
 
@@ -31,6 +32,12 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
   const removeFeature = useAppStore((s) => s.removeFeature);
   const toggleSave = useAppStore((s) => s.toggleSaveProficiency);
   const sheetEditMode = useAppStore((s) => s.sheetEditMode);
+  const libraryClasses = useAppStore((s) => s.library.classes);
+  const activeClass = libraryClasses.find((cl) => cl.id === c.classId);
+  const activeSubclass = activeClass?.subclasses?.find((sb) => sb.id === c.subclassId);
+  const companionSpellAbility: 'int' | 'wis' | 'cha' =
+    activeClass?.primaryAbility.find((a): a is 'int' | 'wis' | 'cha' => a === 'int' || a === 'wis' || a === 'cha') ??
+    (activeSubclass?.caster === 'third' ? 'int' : 'wis');
 
   const [hpDelta, setHpDelta] = useState('');
   const [newTimerName, setNewTimerName] = useState('');
@@ -1789,6 +1796,11 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
       {renderColumn('center')}
       {showRightCol && renderColumn('right')}
     </div>
+    <CompanionsPanel
+      character={c}
+      derived={d}
+      spellAbility={companionSpellAbility}
+    />
     <HiddenPanelsBar
       items={hiddenList
         .filter((id) => id in DASH_PANEL_LABELS)

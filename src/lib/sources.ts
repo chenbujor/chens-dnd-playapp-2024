@@ -36,7 +36,13 @@ export function getEntrySource(entry: SourcedEntry, category?: keyof Library): s
   ) {
     return DEFAULT_HOMEBREW_SOURCE;
   }
-  if (category === 'classes' || category === 'species' || category === 'backgrounds' || category === 'basicActions') {
+  if (
+    category === 'classes' ||
+    category === 'species' ||
+    category === 'backgrounds' ||
+    category === 'basicActions' ||
+    category === 'creatures'
+  ) {
     return DEFAULT_HOMEBREW_SOURCE;
   }
   return DEFAULT_SRD_SOURCE;
@@ -59,6 +65,7 @@ export function getAllLibrarySources(library: Library): string[] {
   scan(library.items, 'items');
   scan(library.basicActions, 'basicActions');
   scan(library.glossary, 'glossary');
+  scan(library.creatures, 'creatures');
   return Array.from(seen);
 }
 
@@ -157,6 +164,7 @@ export function exportSourcePackJson(library: Library, sourcePack: string): stri
     items: pick(library.items, 'items'),
     basicActions: pick(library.basicActions, 'basicActions'),
     glossary: pick(library.glossary, 'glossary'),
+    creatures: pick(library.creatures, 'creatures'),
   };
 
   return JSON.stringify(

@@ -380,7 +380,9 @@ export const RollEngineFloating = () => {
   const [expression, setExpression] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSyntaxHelp, setShowSyntaxHelp] = useState(false);
-  const [rightOpen, setRightOpen] = useState(true);
+  const [rightOpen, setRightOpen] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true,
+  );
   const [rightTab, setRightTab] = useState<'custom' | 'character' | 'tables'>('character');
   const [savingMacro, setSavingMacro] = useState(false);
   const [macroName, setMacroName] = useState('');
@@ -582,7 +584,7 @@ export const RollEngineFloating = () => {
         {/* MAIN 3-COLUMN WORKSPACE: [Left: Dice/Commands/Modifiers/Titles] | [Center: Commands Input / Outputs] | [Right: Custom/Sheet/Tables] */}
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
           {/* LEFT FULL-HEIGHT COLUMN: Dice, /Commands, Modifiers, and Freeform Titles */}
-          <aside className="lg:w-60 xl:w-64 border-b lg:border-b-0 lg:border-r border-ink/20 bg-parchment-dark/10 p-3 overflow-y-auto shrink-0 space-y-4">
+          <aside className="max-h-36 lg:max-h-none lg:w-60 xl:w-64 border-b lg:border-b-0 lg:border-r border-ink/20 bg-parchment-dark/10 p-3 overflow-y-auto shrink-0 space-y-4">
             {/* Dice */}
             <div className="space-y-1.5">
               <div className="text-[0.68rem] font-display uppercase tracking-wider font-bold text-ink-faded">
@@ -732,7 +734,18 @@ export const RollEngineFloating = () => {
               </form>
 
               {savingMacro && (
-                <div className="flex items-center gap-2 rounded-sm border border-oxblood/35 bg-oxblood/5 p-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!macroName.trim() || !expression.trim()) return;
+                    addMacro(ownerKey, macroName, expression);
+                    setMacroName('');
+                    setSavingMacro(false);
+                    setRightOpen(true);
+                    setRightTab('custom');
+                  }}
+                  className="flex items-center gap-2 rounded-sm border border-oxblood/35 bg-oxblood/5 p-2"
+                >
                   <input
                     type="text"
                     value={macroName}
@@ -741,20 +754,12 @@ export const RollEngineFloating = () => {
                     className="flex-1 rounded-sm border border-ink/30 bg-parchment-light px-2.5 py-1.5 text-xs text-ink"
                   />
                   <button
-                    type="button"
-                    onClick={() => {
-                      if (!macroName.trim() || !expression.trim()) return;
-                      addMacro(ownerKey, macroName, expression);
-                      setMacroName('');
-                      setSavingMacro(false);
-                      setRightOpen(true);
-                      setRightTab('custom');
-                    }}
+                    type="submit"
                     className="rounded-sm bg-oxblood px-3 py-1.5 text-xs font-display font-semibold text-primary-foreground hover:bg-oxblood-deep"
                   >
                     Save Roll
                   </button>
-                </div>
+                </form>
               )}
 
               {errorMsg && (

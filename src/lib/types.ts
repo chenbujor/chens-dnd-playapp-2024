@@ -634,6 +634,8 @@ export interface Character {
   notes?: string;
   notesData?: CharacterNotesData;
   roundTimers?: RoundTimer[];
+  /** Attached Companions, Familiars, Steeds, Summons & Wild Shape forms */
+  companions?: CharacterCompanion[];
   /** Custom homebrew stats (e.g. Divination Rating) and scalable custom dice (e.g. Manipulation Dice) */
   customTrackers?: CustomTrackerDef[];
   /** Ordered list of enabled Source Packs for this character (earlier = higher priority). Default: ['Homebrew', '2024 SRD'] */
@@ -785,6 +787,91 @@ export interface BasicActionEntry {
   sourcePack?: string;
 }
 
+export type CreatureSize = 'Tiny' | 'Small' | 'Medium' | 'Large' | 'Huge' | 'Gargantuan';
+
+export interface CreatureSpeed {
+  walk?: number;
+  fly?: number;
+  swim?: number;
+  climb?: number;
+  burrow?: number;
+  hover?: boolean;
+}
+
+export interface CreatureTrait {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface CreatureAction {
+  id: string;
+  name: string;
+  slot: 'action' | 'bonus' | 'reaction' | 'special';
+  attackBonus?: number;
+  attackFormula?: string;
+  reachOrRange?: string;
+  saveAbility?: AbilityKey;
+  saveDc?: number;
+  saveDcFormula?: string;
+  damageDice?: string;
+  damageBonus?: number;
+  damageFormula?: string;
+  damageType?: string;
+  recharge?: string;
+  description: string;
+}
+
+export interface CreatureEntry {
+  id: string;
+  name: string;
+  size: CreatureSize;
+  creatureType: string;
+  alignment?: string;
+  cr?: string;
+  tags?: string[];
+  ac: number;
+  acFormula?: string;
+  acNote?: string;
+  hpMax: number;
+  hpFormula?: string;
+  hitDice?: string;
+  speed: CreatureSpeed;
+  initiativeBonus?: number;
+  abilities: Abilities;
+  proficientSaves?: AbilityKey[];
+  savingThrows?: Partial<Record<AbilityKey, number>>;
+  skills?: Record<string, number>;
+  addMasterPbToChecks?: boolean;
+  addMasterPbToSaves?: boolean;
+  resistances?: string[];
+  immunities?: string[];
+  conditionImmunities?: string[];
+  vulnerabilities?: string[];
+  senses?: string[];
+  passivePerception?: number;
+  languages?: string[];
+  traits?: CreatureTrait[];
+  actions?: CreatureAction[];
+  notes?: string;
+  builtin?: boolean;
+  sourcePack?: string;
+}
+
+export interface CharacterCompanion {
+  id: string;
+  libraryCreatureId?: string;
+  customName?: string;
+  mode: 'companion' | 'wildshape';
+  active: boolean;
+  statblock: CreatureEntry;
+  hpCurrent: number;
+  tempHp: number;
+  conditions: string[];
+  castSlotLevel?: number;
+  notes?: string;
+}
+
 export interface Library {
   classes: ClassEntry[];
   species: SpeciesEntry[];
@@ -794,6 +881,7 @@ export interface Library {
   items: InventoryItem[];
   basicActions: BasicActionEntry[];
   glossary: GlossaryTerm[];
+  creatures: CreatureEntry[];
 }
 
 export type LibraryCategory = keyof Library;

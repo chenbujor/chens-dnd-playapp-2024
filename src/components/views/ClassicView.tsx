@@ -25,6 +25,7 @@ import { FeaturesView } from '@/components/views/FeaturesView';
 import { EquipmentView } from '@/components/views/EquipmentView';
 import { GrimoireView } from '@/components/views/GrimoireView';
 import { ActionEconomyView } from '@/components/views/ActionEconomyView';
+import { CompanionsPanel } from '@/components/CompanionsPanel';
 import { LockableTextarea } from '@/components/LockableTextarea';
 import {
   ArrowDown,
@@ -42,6 +43,7 @@ import {
   Maximize2,
   Minus,
   NotebookPen,
+  PawPrint,
   Plus,
   RotateCcw,
   Shield,
@@ -70,6 +72,7 @@ type WidgetId =
   | 'spell-slots'
   | 'abilities-saves-skills'
   | 'action-economy'
+  | 'creatures'
   | 'grimoire'
   | 'equipment'
   | 'features'
@@ -92,6 +95,7 @@ const ALL_WIDGETS: WidgetMeta[] = [
   { id: 'spell-slots', label: 'Spell Slots & Pact Magic', shortLabel: 'Spell Slots', icon: Wand2, defaultWidth: 'full' },
   { id: 'abilities-saves-skills', label: 'Abilities, Saving Throws, Defenses & Skills', shortLabel: 'Stats & Skills', icon: Shield, defaultWidth: 'full' },
   { id: 'action-economy', label: 'Action Economy (Actions / Bonus / Reactions / Free)', shortLabel: 'Action Economy', icon: Zap, defaultWidth: 'full' },
+  { id: 'creatures', label: 'Creature Stat Blocks', shortLabel: 'Creatures', icon: PawPrint, defaultWidth: 'full' },
   { id: 'grimoire', label: 'Grimoire (Spells)', shortLabel: 'Grimoire', icon: BookOpen, defaultWidth: 'full' },
   { id: 'equipment', label: 'Equipment, Coins & Inventory', shortLabel: 'Equipment', icon: Backpack, defaultWidth: 'full' },
   { id: 'features', label: 'Features, Feats, Bonuses & Proficiencies', shortLabel: 'Features', icon: Sparkles, defaultWidth: 'full' },
@@ -1068,6 +1072,15 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
 
       case 'action-economy':
         return <ActionEconomyView character={c} derived={d} />;
+
+      case 'creatures': {
+        const cls = libraryClasses.find((cl) => cl.id === c.classId);
+        const sub = cls?.subclasses?.find((sb) => sb.id === c.subclassId);
+        const spellAbility: 'int' | 'wis' | 'cha' =
+          cls?.primaryAbility.find((a): a is 'int' | 'wis' | 'cha' => a === 'int' || a === 'wis' || a === 'cha') ??
+          (sub?.caster === 'third' ? 'int' : 'wis');
+        return <CompanionsPanel character={c} derived={d} spellAbility={spellAbility} />;
+      }
 
       case 'grimoire':
         return <GrimoireView character={c} derived={d} />;

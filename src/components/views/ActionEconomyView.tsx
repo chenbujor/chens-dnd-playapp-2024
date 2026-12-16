@@ -16,6 +16,7 @@ import { KeywordText, FloatingEntryPopover, PopoverTriggerModeProvider } from '@
 import { WeaponAmmoCounter } from '@/components/WeaponAmmoControls';
 import { ResourceCostPicker } from '@/components/ResourceCostPicker';
 import { Pips } from '@/components/Pips';
+import { CompanionsPanel } from '@/components/CompanionsPanel';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -1674,6 +1675,19 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
           );
         })}
       </div>
+      <CompanionsPanel
+        character={c}
+        derived={d}
+        activeOnly
+        spellAbility={(() => {
+          const cls = library.classes.find((cl) => cl.id === c.classId);
+          const sub = cls?.subclasses?.find((sb) => sb.id === c.subclassId);
+          return (
+            cls?.primaryAbility.find((a): a is 'int' | 'wis' | 'cha' => a === 'int' || a === 'wis' || a === 'cha') ??
+            (sub?.caster === 'third' ? 'int' : 'wis')
+          );
+        })()}
+      />
       <HiddenPanelsBar
         items={hiddenList
           .map((id) => {

@@ -110,6 +110,9 @@ import { WeaponAmmoEditor } from '@/components/WeaponAmmoControls';
 import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
 import { RollEngineTrigger } from '@/components/RollEngineFloating';
+import { CreatureStatblockEditor } from '@/components/CreatureStatblockEditor';
+import { createBlankCreature, formatCreatureSpeed } from '@/lib/creaturesSeed';
+import { PawPrint } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
   GlossaryTerm, SpellEntry, CharacterFeature, FeatureOption, InventoryItem,
@@ -129,6 +132,7 @@ type TabKey =
   | 'spells'
   | 'items'
   | 'basicActions'
+  | 'creatures'
   | 'glossary';
 
 const TABS: { key: TabKey; label: string; icon: any }[] = [
@@ -139,6 +143,7 @@ const TABS: { key: TabKey; label: string; icon: any }[] = [
   { key: 'spells', label: 'Spells', icon: Wand2 },
   { key: 'items', label: 'Items & Weapons', icon: Backpack },
   { key: 'basicActions', label: 'Basic Actions', icon: Zap },
+  { key: 'creatures', label: 'Creature Stat Blocks', icon: PawPrint },
   { key: 'glossary', label: 'Glossary', icon: BookMarked },
 ];
 
@@ -238,6 +243,7 @@ const LibraryPage = () => {
         { key: 'spells', items: library.spells ?? [] },
         { key: 'items', items: library.items ?? [] },
         { key: 'basicActions', items: library.basicActions ?? [] },
+        { key: 'creatures', items: library.creatures ?? [] },
         { key: 'glossary', items: library.glossary ?? [] },
       ];
       let total = 0;
@@ -263,6 +269,7 @@ const LibraryPage = () => {
       { key: 'spells', items: library.spells ?? [] },
       { key: 'items', items: library.items ?? [] },
       { key: 'basicActions', items: library.basicActions ?? [] },
+      { key: 'creatures', items: library.creatures ?? [] },
       { key: 'glossary', items: library.glossary ?? [] },
     ];
 
@@ -333,6 +340,7 @@ const LibraryPage = () => {
       { key: 'spells', label: 'Spell', items: library.spells ?? [] },
       { key: 'items', label: 'Item', items: library.items ?? [] },
       { key: 'basicActions', label: 'Action', items: library.basicActions ?? [] },
+      { key: 'creatures', label: 'Creature', items: library.creatures ?? [] },
       { key: 'glossary', label: 'Glossary', items: library.glossary ?? [] },
     ];
     const q = orgSearch.trim().toLowerCase();
@@ -690,6 +698,7 @@ const LibraryPage = () => {
         {tab === 'spells' && <SpellsTab />}
         {tab === 'items' && <ItemsTab />}
         {tab === 'basicActions' && <BasicActionsTab />}
+        {tab === 'creatures' && <CreaturesTab />}
         {tab === 'glossary' && <GlossaryTab />}
       </main>
 
@@ -3030,6 +3039,150 @@ const BasicActionsTab = () => {
                     </>
                   )}
                 </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// Creatures tab — universal statblocks for Companions, Familiars & Wild Shape
+// ---------------------------------------------------------------------------
+const CreaturesTab = () => {
+  const list = useAppStore((s) => s.library.creatures ?? []);
+  const add = useAppStore((s) => s.addLibraryEntry);
+  const update = useAppStore((s) => s.updateLibraryEntry);
+  const remove = useAppStore((s) => s.removeLibraryEntry);
+  const resetCategory = useAppStore((s) => s.resetLibraryCategory);
+  const [q, setQ] = useState('');
+  const [expandedIds, setExpandedIds] = usePersistedSet('ssw-lib-exp-creatures');
+  const { matchesSource, allSources, sourceFilter } = useLibrarySource();
+
+  const filtered = useMemo(
+    () =>
+      list.filter(
+        (cr) =>
+          matchesSource(cr, 'creatures') &&
+          (!q ||
+            cr.name.toLowerCase().includes(q.toLowerCase()) ||
+            cr.creatureType.toLowerCase().includes(q.toLowerCase())),
+      ),
+    [list, q, matchesSource],
+  );
+
+  const toggleExpanded = (id: string) => {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <SearchBar value={q} onChange={setQ} placeholder="Search creatures, beasts, companions..." />
+        <Button
+          onClick={() => {
+            const existingNames = new Set(list.map((c) => c.name.trim().toLowerCase()));
+            let nextName = 'New Creature';
+            let n = 2;
+            while (existingNames.has(nextName.toLowerCase())) {
+              nextName = `New Creature ${n++}`;
+            }
+            const blank = createBlankCreature(nextName);
+            const { id: _ignore, ...rest } = blank;
+            const id = add('creatures', {
+              ...rest,
+              ...(sourceFilter !== 'ALL' ? { sourcePack: sourceFilter } : {}),
+            });
+            setExpandedIds((prev) => new Set(prev).add(id));
+          }}
+          className="bg-oxblood text-primary-foreground hover:bg-oxblood-deep"
+        >
+          <Plus className="mr-1 h-4 w-4" /> New Creature
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            resetCategory('creatures');
+            toast.success('Restored built-in 2024 creatures.');
+          }}
+          className="border-ink/40 bg-parchment-light"
+        >
+          <RotateCcw className="mr-1 h-4 w-4" /> Restore Built-ins
+        </Button>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="codex-panel p-8 text-center text-sm italic text-ink-faded">
+          No creatures match your filter. Click <strong>New Creature</strong> or import via Codex Console.
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filtered.map((cr) => {
+            const isExp = expandedIds.has(cr.id);
+            return (
+              <div key={cr.id} className="codex-panel p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => toggleExpanded(cr.id)}
+                    className="flex items-center gap-2 text-left flex-1 min-w-0"
+                  >
+                    {isExp ? (
+                      <ChevronDown className="h-4 w-4 text-ink-faded shrink-0" />
+                    ) : (
+                      <ChevronRight className="h-4 w-4 text-ink-faded shrink-0" />
+                    )}
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-display text-base font-bold text-ink">{cr.name}</span>
+                        <span className="text-xs italic text-ink-faded">
+                          {cr.size} {cr.creatureType}
+                          {cr.cr ? ` · CR ${cr.cr}` : ''}
+                        </span>
+                      </div>
+                      <div className="text-[0.7rem] text-ink-faded">
+                        AC {cr.acFormula || cr.ac} · HP {cr.hpFormula || cr.hpMax} · {formatCreatureSpeed(cr.speed)}
+                      </div>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <select
+                      value={getEntrySource(cr, 'creatures')}
+                      onChange={(e) => update('creatures', cr.id, { sourcePack: e.target.value })}
+                      title="Source Pack"
+                      className="h-6 rounded-sm border border-ink/25 bg-parchment px-1.5 text-[0.68rem] font-display text-ink-faded"
+                    >
+                      {allSources.map((src) => (
+                        <option key={src} value={src}>
+                          {src}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => remove('creatures', cr.id)}
+                      className="p-1 text-ink-faded hover:text-destructive"
+                      title="Delete creature"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+                {isExp && (
+                  <div className="border-t border-ink/15 pt-2">
+                    <CreatureStatblockEditor
+                      creature={cr}
+                      onChange={(patch) => update('creatures', cr.id, patch)}
+                    />
+                  </div>
+                )}
               </div>
             );
           })}

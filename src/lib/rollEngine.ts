@@ -412,11 +412,12 @@ export function evaluateRollExpression(
     };
   }
 
-  // Expand 1d/hd -> 1d{HD}, d% -> d100, and separate +/- signs cleanly
+  // Expand 1d/hd -> 1d{HD}, d% -> d100, and separate math +/- operators without splitting hyphenated words like "to-hit" or "Half-Orc"
   const preprocessed = trimmed
     .replace(/(\d*)d\/hd\b/gi, (_, cnt) => `${cnt || '1'}d${vars.hd ?? 8}`)
     .replace(/\bd%/gi, '1d100')
-    .replace(/([+-])/g, ' $1 ')
+    .replace(/(^|\s)([+-])(?=\d|d\d|\/)/gi, '$1$2 ')
+    .replace(/(\d)([+-])(?=\d|d\d|\/)/gi, '$1 $2 ')
     .replace(/\s+/g, ' ')
     .trim();
 
@@ -465,8 +466,8 @@ export function evaluateRollExpression(
       continue;
     }
 
-    // Slash commands & slash character variables
-    if (tok.startsWith('/')) {
+    // Slash commands & slash character variables (ignore bare "/" punctuation)
+    if (tok.startsWith('/') && tok.length > 1) {
       const cmd = tok.slice(1).toLowerCase();
       if (cmd in vars) {
         ensureGroupForRoll();
@@ -482,21 +483,10 @@ export function evaluateRollExpression(
 
       if (cmd === 'adv') {
         cur!.advMode = 'adv';
-        // If no dice yet in this group, add a 1d20 automatically
-        if (!cur!.items.some((x) => x.kind === 'dice')) {
-          cur!.items.push({ kind: 'dice', sign: pendingSign, raw: '1d20', count: 1, sides: 20 });
-          pendingSign = 1;
-          hasExplicitSign = false;
-        }
         continue;
       }
       if (cmd === 'dis') {
         cur!.advMode = 'dis';
-        if (!cur!.items.some((x) => x.kind === 'dice')) {
-          cur!.items.push({ kind: 'dice', sign: pendingSign, raw: '1d20', count: 1, sides: 20 });
-          pendingSign = 1;
-          hasExplicitSign = false;
-        }
         continue;
       }
       if (cmd === 'crit') {
@@ -581,15 +571,28 @@ export function evaluateRollExpression(
     // Otherwise: plain freeform title word! (e.g. "radiant", "radi", "bludg", "to", "hit")
     if (!cur) startNewGroup(false, 1);
     cur!.titleWords.push(tok);
+    pendingSign = 1;
+    hasExplicitSign = false;
   }
 
-  // Propagate trailing /crit, /half, /max across a +-joined chain
+  // Finalize /adv and /dis per group: auto-add 1d20 only if group has no dice; clear advMode if group has no d20
+  for (const g of groups) {
+    if (g.advMode !== 'normal') {
+      const hasAnyDice = g.items.some((x) => x.kind === 'dice');
+      if (!hasAnyDice) {
+        g.items.unshift({ kind: 'dice', sign: 1, raw: '1d20', count: 1, sides: 20 });
+      } else if (!g.items.some((x) => x.kind === 'dice' && x.sides === 20)) {
+        g.advMode = 'normal';
+      }
+    }
+  }
+
+  // Propagate trailing /crit and /max across a +-joined chain (/half stays scoped to its own group to avoid double-flooring)
   for (let i = 0; i < groups.length; i++) {
-    if (groups[i].isCrit || groups[i].isHalf || groups[i].isMax) {
+    if (groups[i].isCrit || groups[i].isMax) {
       let k = i;
       while (k > 0 && groups[k].joinedWithPrev) {
         if (groups[i].isCrit) groups[k - 1].isCrit = true;
-        if (groups[i].isHalf) groups[k - 1].isHalf = true;
         if (groups[i].isMax) groups[k - 1].isMax = true;
         k--;
       }
@@ -1023,10 +1026,15 @@ export const useRollEngineStore = create<RollEngineState>()(
               return h;
             }
             const oldVal = term.rolls[dieIdx].value;
-            const nextVal = randDie(term.sides);
+            let nextVal = randDie(term.sides);
+            let floored = false;
+            if (term.minFace !== undefined && nextVal < term.minFace) {
+              nextVal = Math.min(term.sides, term.minFace);
+              floored = true;
+            }
             const nextRolls = term.rolls.map((r, i) =>
               i === dieIdx
-                ? { ...r, value: nextVal, rerolled: true, originalValue: r.originalValue ?? oldVal }
+                ? { ...r, value: nextVal, rerolled: true, floored, originalValue: r.originalValue ?? oldVal }
                 : r,
             );
             const nextTerms = grp.terms.map((t, i) =>
@@ -1035,7 +1043,19 @@ export const useRollEngineStore = create<RollEngineState>()(
             const nextGroups = h.groups.map((g, i) =>
               i === groupIdx ? { ...g, terms: nextTerms } : g,
             );
-            return recomputeResult({ ...h, groups: nextGroups });
+            const recomputed = recomputeResult({ ...h, groups: nextGroups });
+            if (recomputed.tableOutcome?.tableName.includes('Wild Magic')) {
+              const entry = lookupWildMagic(recomputed.headlineTotal);
+              return {
+                ...recomputed,
+                tableOutcome: {
+                  ...recomputed.tableOutcome,
+                  range: entry.range,
+                  text: entry.text,
+                },
+              };
+            }
+            return recomputed;
           }),
         }));
       },

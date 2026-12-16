@@ -17,7 +17,10 @@ import type {
   BackgroundEntry,
   ResourceCost,
   WeaponAmmo,
+  CharacterCompanion,
+  CreatureEntry,
 } from './types';
+import { SEED_CREATURES_2024, evalCreatureNumericFormula } from './creaturesSeed';
 import {
   SEED_CLASSES,
   SEED_SPECIES,
@@ -110,6 +113,7 @@ export const emptyLibrary = (): Library => ({
   items: clone(SEED_ITEMS),
   basicActions: clone(SEED_BASIC_ACTIONS),
   glossary: clone(SEED_GLOSSARY),
+  creatures: clone(SEED_CREATURES_2024),
 });
 
 const mergeById = <T extends { id: string; name?: string }>(existing: T[] | undefined, seeds: T[]): T[] => {
@@ -775,6 +779,15 @@ interface AppState {
   addAction: (id: string, a: Omit<CharacterAction, 'id'>) => string;
   removeAction: (id: string, aid: string) => void;
   updateAction: (id: string, aid: string, patch: Partial<CharacterAction>) => void;
+  // companions & wild shape
+  addCompanion: (id: string, companion: Omit<CharacterCompanion, 'id'>) => string;
+  updateCompanion: (id: string, compId: string, patch: Partial<CharacterCompanion>) => void;
+  removeCompanion: (id: string, compId: string) => void;
+  addCompanionFromLibrary: (
+    id: string,
+    creatureId: string,
+    mode?: 'companion' | 'wildshape',
+  ) => string | undefined;
   // rests
   shortRest: (id: string, hitDiceSpent: { rolled: number; count: number }) => void;
   longRest: (id: string) => void;
@@ -2188,6 +2201,10 @@ export const useAppStore = create<AppState>()(
               }
             }
           }
+          const sub = cls?.subclasses?.find((sb) => sb.id === cur.subclassId);
+          const compSpellAbility: 'int' | 'wis' | 'cha' =
+            cls?.primaryAbility.find((a): a is 'int' | 'wis' | 'cha' => a === 'int' || a === 'wis' || a === 'cha') ??
+            (sub?.caster === 'third' ? 'int' : 'wis');
           return {
             characters: {
               ...s.characters,
@@ -2213,6 +2230,18 @@ export const useAppStore = create<AppState>()(
                   const u = sp.freeUses;
                   if (!u || (u.reset !== 'short' && u.reset !== 'long')) return sp;
                   return { ...sp, freeUses: { ...u, used: 0 } };
+                }),
+                companions: cur.companions?.map((comp) => {
+                  const compMaxHp = Math.max(
+                    1,
+                    evalCreatureNumericFormula(comp.statblock.hpFormula, comp.statblock.hpMax, {
+                      character: cur,
+                      derived,
+                      spellAbility: compSpellAbility,
+                      castSlotLevel: comp.castSlotLevel,
+                    }),
+                  );
+                  return { ...comp, hpCurrent: compMaxHp, tempHp: 0 };
                 }),
                 concentration: { active: false },
                 deathSaves: { successes: 0, failures: 0 },
@@ -2268,6 +2297,7 @@ export const useAppStore = create<AppState>()(
                 items: clone(incomingLib.items ?? SEED_ITEMS),
                 basicActions: clone(incomingLib.basicActions ?? SEED_BASIC_ACTIONS),
                 glossary: clone(incomingLib.glossary ?? SEED_GLOSSARY),
+                creatures: clone(incomingLib.creatures ?? SEED_CREATURES_2024),
               }
             : clone(s.library);
 
@@ -2281,6 +2311,7 @@ export const useAppStore = create<AppState>()(
             'items',
             'basicActions',
             'glossary',
+            'creatures',
           ];
           for (const cat of categories) {
             const incList = incomingLib[cat] as any[] | undefined;
@@ -2340,29 +2371,30 @@ export const useAppStore = create<AppState>()(
 
       // ----- Library CRUD ----------------------------------------------
       addLibraryEntry: (category, entry) => {
-        const id = (entry as any).id || uid();
-        const incomingWithId = { ...(entry as any), id };
+        let resolvedId = (entry as any).id || uid();
+        const incomingWithId = { ...(entry as any), id: resolvedId };
         const incomingSource = getEntrySource(incomingWithId, category).toLowerCase();
         set((s) => {
           const list = ((s.library[category] as any[]) ?? []).slice();
           // Only overwrite if same id OR same (name + sourcePack) so different Source Packs (e.g. 2014 5e vs 2024 SRD) coexist cleanly
           const existingIdx = list.findIndex(
             (e) =>
-              e.id === id ||
+              e.id === resolvedId ||
               (e.name &&
                 incomingWithId.name &&
                 e.name.trim().toLowerCase() === incomingWithId.name.trim().toLowerCase() &&
                 getEntrySource(e, category).toLowerCase() === incomingSource),
           );
           if (existingIdx >= 0) {
-            list[existingIdx] = { ...list[existingIdx], ...incomingWithId, id: list[existingIdx].id };
+            resolvedId = list[existingIdx].id;
+            list[existingIdx] = { ...list[existingIdx], ...incomingWithId, id: resolvedId };
           } else {
             list.push(incomingWithId);
           }
           const nextLib = { ...s.library, [category]: list } as Library;
           return { library: nextLib };
         });
-        return id;
+        return resolvedId;
       },
 
       updateLibraryEntry: (category, id, patch) =>
@@ -2448,8 +2480,112 @@ export const useAppStore = create<AppState>()(
           if (category === 'basicActions') {
             return { library: { ...s.library, basicActions: mergeById(s.library.basicActions, SEED_BASIC_ACTIONS) } };
           }
+          if (category === 'creatures') {
+            return { library: { ...s.library, creatures: mergeById(s.library.creatures, SEED_CREATURES_2024) } };
+          }
           return s;
         }),
+
+      // ----- Companions & Wild Shape -----------------------------------
+      addCompanion: (id, companion) => {
+        const compId = uid();
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const next: CharacterCompanion = { ...clone(companion), id: compId };
+          const existing = (cur.companions ?? []).map((comp) =>
+            next.mode === 'wildshape' && next.active && comp.mode === 'wildshape' && comp.active
+              ? { ...comp, active: false }
+              : comp,
+          );
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch({ ...cur, companions: [...existing, next] }),
+            },
+          };
+        });
+        return compId;
+      },
+
+      updateCompanion: (id, compId, patch) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          const target = (cur.companions ?? []).find((comp) => comp.id === compId);
+          if (!target) return s;
+          const updatedTarget = { ...target, ...patch };
+          const activatingWildShape = updatedTarget.mode === 'wildshape' && updatedTarget.active;
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch({
+                ...cur,
+                companions: (cur.companions ?? []).map((comp) => {
+                  if (comp.id === compId) return updatedTarget;
+                  if (activatingWildShape && comp.mode === 'wildshape' && comp.active) {
+                    return { ...comp, active: false };
+                  }
+                  return comp;
+                }),
+              }),
+            },
+          };
+        }),
+
+      removeCompanion: (id, compId) =>
+        set((s) => {
+          const cur = s.characters[id];
+          if (!cur) return s;
+          return {
+            characters: {
+              ...s.characters,
+              [id]: touch({
+                ...cur,
+                companions: (cur.companions ?? []).filter((comp) => comp.id !== compId),
+              }),
+            },
+          };
+        }),
+
+      addCompanionFromLibrary: (id, creatureId, mode = 'companion') => {
+        const state = get();
+        const cur = state.characters[id];
+        const tpl = (state.library.creatures ?? []).find((cr: CreatureEntry) => cr.id === creatureId);
+        if (!cur || !tpl) return undefined;
+        const cls = state.library.classes.find((cl) => cl.id === cur.classId);
+        const derived = deriveCharacter(cur, cls, state.library);
+        const sub = cls?.subclasses?.find((sb) => sb.id === cur.subclassId);
+        const compSpellAbility: 'int' | 'wis' | 'cha' =
+          cls?.primaryAbility.find((a): a is 'int' | 'wis' | 'cha' => a === 'int' || a === 'wis' || a === 'cha') ??
+          (sub?.caster === 'third' ? 'int' : 'wis');
+        const maxHp = Math.max(
+          1,
+          evalCreatureNumericFormula(tpl.hpFormula, tpl.hpMax, {
+            character: cur,
+            derived,
+            spellAbility: compSpellAbility,
+          }),
+        );
+        const newId = get().addCompanion(id, {
+          libraryCreatureId: tpl.id,
+          customName: '',
+          mode,
+          active: true,
+          statblock: clone(tpl),
+          hpCurrent: maxHp,
+          tempHp: 0,
+          conditions: [],
+          notes: tpl.notes ?? '',
+        });
+        if (mode === 'wildshape' && cur.classId === 'druid') {
+          const wsTempHp = cur.subclassId === 'druid-moon' ? cur.level * 3 : cur.level;
+          if (wsTempHp > 0) {
+            get().updateCharacter(id, { hpTemp: Math.max(cur.hpTemp ?? 0, wsTempHp) });
+          }
+        }
+        return newId;
+      },
 
       // ----- Class library ---------------------------------------------
       addClass: (entry) => {
@@ -2646,6 +2782,7 @@ export const useAppStore = create<AppState>()(
           items: mergeById(rawLib.items, SEED_ITEMS),
           basicActions: mergeById(rawLib.basicActions, SEED_BASIC_ACTIONS),
           glossary: mergeById(rawLib.glossary, SEED_GLOSSARY),
+          creatures: mergeById(rawLib.creatures, SEED_CREATURES_2024),
         };
         const rawChars = persistedState.characters ?? {};
         const syncedChars: Record<string, Character> = {};

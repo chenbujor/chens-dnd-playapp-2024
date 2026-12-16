@@ -33,6 +33,7 @@ import type {
 } from './types';
 import { ABILITY_KEYS, SPELL_SCHOOLS } from './types';
 import { useAppStore, uid } from './store';
+import { evalCreatureNumericFormula } from './creaturesSeed';
 import { deriveCharacter, SKILLS } from './rules';
 import {
   DEFAULT_HOMEBREW_SOURCE,
@@ -93,6 +94,7 @@ const ALLOWED_OPS = new Set([
   'add_species',
   'add_background',
   'add_glossary',
+  'add_creature',
   'add_note_person',
   'add_note_org',
   'append_notes',
@@ -183,7 +185,14 @@ const KEYS_CHAR_PATCH = new Set([
 ]);
 const KEYS_LINK_FROM_LIBRARY = new Set([
   'className', 'subclassName', 'speciesName', 'backgroundName',
-  'spells', 'weapons', 'items', 'features',
+  'spells', 'weapons', 'items', 'features', 'creatures',
+]);
+const KEYS_CREATURE = new Set([
+  'id', 'name', 'customName', 'mode', 'size', 'creatureType', 'alignment', 'cr', 'tags',
+  'ac', 'acFormula', 'acNote', 'hpMax', 'hpFormula', 'hitDice', 'speed', 'initiativeBonus',
+  'abilities', 'proficientSaves', 'savingThrows', 'skills', 'addMasterPbToChecks', 'addMasterPbToSaves',
+  'resistances', 'immunities', 'conditionImmunities', 'vulnerabilities', 'senses',
+  'passivePerception', 'languages', 'traits', 'actions', 'notes', 'castSlotLevel', 'sourcePack',
 ]);
 
 const VALID_RESETS = new Set<ResetType>(['none', 'short', 'long', 'dawn']);
@@ -1071,7 +1080,9 @@ export function parseAndValidateCodexInput(
     }
 
     const isLibraryOnlyOp = LIBRARY_ONLY_OPS.has(op);
-    const target = (item.target as CodexTarget | undefined) ?? (isLibraryOnlyOp ? 'library' : 'both');
+    const target =
+      (item.target as CodexTarget | undefined) ??
+      (isLibraryOnlyOp || (op === 'add_creature' && !willHaveChar) ? 'library' : 'both');
     const needsChar =
       (!isLibraryOnlyOp && (target === 'character' || target === 'both')) ||
       op === 'patch_character' ||
@@ -1394,6 +1405,29 @@ export function parseAndValidateCodexInput(
       return;
     }
 
+    if (op === 'add_creature') {
+      checkAllowedKeys(item, new Set(['op', 'target', 'mode', 'data']), `op[${idx}]`, idx, issues);
+      if (!isPlainObject(data)) {
+        issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1} (add_creature) requires "data"` });
+        return;
+      }
+      checkAllowedKeys(data, KEYS_CREATURE, `op[${idx}].data`, idx, issues);
+      if (typeof data.name !== 'string' || !data.name.trim()) {
+        issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1} (add_creature): data.name is required` });
+      }
+      const t = (typeof item.target === 'string' ? item.target : activeChar ? 'both' : 'library') as
+        | 'library'
+        | 'character'
+        | 'both';
+      ops.push({
+        index: idx,
+        op,
+        summary: `Add Creature "${String(data.name ?? '')}" → ${t}`,
+        raw: item,
+      });
+      return;
+    }
+
     if (op === 'add_note_person') {
       checkAllowedKeys(item, new Set(['op', 'data']), `op[${idx}]`, idx, issues);
       if (!isPlainObject(data)) return;
@@ -1539,6 +1573,7 @@ export function parseAndValidateCodexInput(
       if (Array.isArray(data.weapons) && data.weapons.length) parts.push(`${data.weapons.length} weapon(s)`);
       if (Array.isArray(data.items) && data.items.length) parts.push(`${data.items.length} item(s)`);
       if (Array.isArray(data.features) && data.features.length) parts.push(`${data.features.length} feature(s)`);
+      if (Array.isArray(data.creatures) && data.creatures.length) parts.push(`${data.creatures.length} creature(s)`);
       ops.push({
         index: idx,
         op,
@@ -1891,6 +1926,7 @@ export function executeCodexPlan(
       store.updateSubclass(cls.id, subId, {
         description: data.description as string | undefined,
         caster: data.caster as CasterType | undefined,
+        sourcePack: typeof data.sourcePack === 'string' && data.sourcePack.trim() ? data.sourcePack.trim() : undefined,
         features,
       });
       if (item.assignToCurrent && activeCharId) {
@@ -2014,6 +2050,7 @@ export function executeCodexPlan(
           attunable: Boolean(data.attunable) || undefined,
           notes: data.notes as string | undefined,
           description: data.description as string | undefined,
+          sourcePack: typeof data.sourcePack === 'string' && data.sourcePack.trim() ? data.sourcePack.trim() : undefined,
           grants,
           weapon: {
             ability: (data.ability as AbilityKey) ?? 'str',
@@ -2150,6 +2187,133 @@ export function executeCodexPlan(
         ...gl,
         sourcePack: typeof data.sourcePack === 'string' && data.sourcePack.trim() ? data.sourcePack.trim() : DEFAULT_HOMEBREW_SOURCE,
       });
+      executed.push(planned.summary);
+      continue;
+    }
+
+    if (op === 'add_creature') {
+      const target = (typeof item.target === 'string' ? item.target : activeCharId ? 'both' : 'library') as
+        | 'library'
+        | 'character'
+        | 'both';
+      const mode: 'companion' | 'wildshape' =
+        item.mode === 'wildshape' || data.mode === 'wildshape' ? 'wildshape' : 'companion';
+      const rawTraits = Array.isArray(data.traits)
+        ? (data.traits as Record<string, unknown>[]).map((tr) => ({
+            id: typeof tr.id === 'string' && tr.id ? tr.id : uid(),
+            name: String(tr.name ?? 'Trait'),
+            description: String(tr.description ?? ''),
+          }))
+        : [];
+      const rawActions = Array.isArray(data.actions)
+        ? (data.actions as Record<string, unknown>[]).map((ac) => ({
+            id: typeof ac.id === 'string' && ac.id ? ac.id : uid(),
+            name: String(ac.name ?? 'Action'),
+            slot:
+              ac.slot === 'bonus' || ac.slot === 'reaction' || ac.slot === 'special'
+                ? (ac.slot as 'bonus' | 'reaction' | 'special')
+                : ('action' as const),
+            attackBonus: typeof ac.attackBonus === 'number' ? ac.attackBonus : undefined,
+            attackFormula: typeof ac.attackFormula === 'string' ? ac.attackFormula : undefined,
+            reachOrRange: typeof ac.reachOrRange === 'string' ? ac.reachOrRange : undefined,
+            saveAbility: ac.saveAbility as AbilityKey | undefined,
+            saveDc: typeof ac.saveDc === 'number' ? ac.saveDc : undefined,
+            saveDcFormula: typeof ac.saveDcFormula === 'string' ? ac.saveDcFormula : undefined,
+            damageDice: typeof ac.damageDice === 'string' ? ac.damageDice : undefined,
+            damageBonus: typeof ac.damageBonus === 'number' ? ac.damageBonus : undefined,
+            damageFormula: typeof ac.damageFormula === 'string' ? ac.damageFormula : undefined,
+            damageType: typeof ac.damageType === 'string' ? ac.damageType : undefined,
+            recharge: typeof ac.recharge === 'string' ? ac.recharge : undefined,
+            description: String(ac.description ?? ''),
+          }))
+        : [];
+      const rawAb = isPlainObject(data.abilities) ? data.abilities : {};
+      const creatureBase = {
+        name: String(data.name ?? 'New Creature').trim(),
+        size: (typeof data.size === 'string' ? data.size : 'Medium') as
+          | 'Tiny'
+          | 'Small'
+          | 'Medium'
+          | 'Large'
+          | 'Huge'
+          | 'Gargantuan',
+        creatureType: String(data.creatureType ?? 'Beast'),
+        alignment: typeof data.alignment === 'string' ? data.alignment : undefined,
+        cr: typeof data.cr === 'string' ? data.cr : undefined,
+        tags: Array.isArray(data.tags) ? (data.tags as string[]) : undefined,
+        ac: typeof data.ac === 'number' ? data.ac : 12,
+        acFormula: typeof data.acFormula === 'string' ? data.acFormula : undefined,
+        acNote: typeof data.acNote === 'string' ? data.acNote : undefined,
+        hpMax: typeof data.hpMax === 'number' ? Math.max(1, data.hpMax) : 10,
+        hpFormula: typeof data.hpFormula === 'string' ? data.hpFormula : undefined,
+        hitDice: typeof data.hitDice === 'string' ? data.hitDice : undefined,
+        speed: isPlainObject(data.speed) ? (data.speed as Record<string, any>) : { walk: 30 },
+        initiativeBonus: typeof data.initiativeBonus === 'number' ? data.initiativeBonus : undefined,
+        abilities: {
+          str: typeof rawAb.str === 'number' ? rawAb.str : 10,
+          dex: typeof rawAb.dex === 'number' ? rawAb.dex : 10,
+          con: typeof rawAb.con === 'number' ? rawAb.con : 10,
+          int: typeof rawAb.int === 'number' ? rawAb.int : 10,
+          wis: typeof rawAb.wis === 'number' ? rawAb.wis : 10,
+          cha: typeof rawAb.cha === 'number' ? rawAb.cha : 10,
+        },
+        proficientSaves: Array.isArray(data.proficientSaves)
+          ? (data.proficientSaves as AbilityKey[])
+          : undefined,
+        savingThrows: isPlainObject(data.savingThrows)
+          ? (data.savingThrows as Partial<Record<AbilityKey, number>>)
+          : undefined,
+        skills: isPlainObject(data.skills) ? (data.skills as Record<string, number>) : undefined,
+        addMasterPbToChecks: Boolean(data.addMasterPbToChecks) || undefined,
+        addMasterPbToSaves: Boolean(data.addMasterPbToSaves) || undefined,
+        resistances: Array.isArray(data.resistances) ? (data.resistances as string[]) : undefined,
+        immunities: Array.isArray(data.immunities) ? (data.immunities as string[]) : undefined,
+        conditionImmunities: Array.isArray(data.conditionImmunities)
+          ? (data.conditionImmunities as string[])
+          : undefined,
+        vulnerabilities: Array.isArray(data.vulnerabilities) ? (data.vulnerabilities as string[]) : undefined,
+        senses: Array.isArray(data.senses) ? (data.senses as string[]) : undefined,
+        passivePerception: typeof data.passivePerception === 'number' ? data.passivePerception : undefined,
+        languages: Array.isArray(data.languages) ? (data.languages as string[]) : undefined,
+        traits: rawTraits,
+        actions: rawActions,
+        notes: typeof data.notes === 'string' ? data.notes : '',
+        sourcePack:
+          typeof data.sourcePack === 'string' && data.sourcePack.trim()
+            ? data.sourcePack.trim()
+            : DEFAULT_HOMEBREW_SOURCE,
+      };
+      let libId: string | undefined;
+      if (target === 'library' || target === 'both') {
+        libId = store.addLibraryEntry('creatures', creatureBase);
+      }
+      if ((target === 'character' || target === 'both') && activeCharId) {
+        const latestState = useAppStore.getState();
+        const ch = latestState.characters[activeCharId];
+        const cls = ch ? latestState.library.classes.find((cl) => cl.id === ch.classId) : undefined;
+        const derived = ch ? deriveCharacter(ch, cls, latestState.library) : undefined;
+        const castSlotLevel = typeof data.castSlotLevel === 'number' ? data.castSlotLevel : undefined;
+        const initialHp = Math.max(
+          1,
+          evalCreatureNumericFormula(creatureBase.hpFormula, creatureBase.hpMax, {
+            character: ch,
+            derived,
+            castSlotLevel,
+          }),
+        );
+        store.addCompanion(activeCharId, {
+          libraryCreatureId: libId,
+          customName: typeof data.customName === 'string' ? data.customName : '',
+          mode,
+          active: true,
+          statblock: { ...creatureBase, id: libId || uid() },
+          hpCurrent: initialHp,
+          tempHp: 0,
+          conditions: [],
+          castSlotLevel,
+          notes: creatureBase.notes,
+        });
+      }
       executed.push(planned.summary);
       continue;
     }
@@ -2638,6 +2802,17 @@ export function executeCodexPlan(
           }
         }
       }
+      if (Array.isArray(data.creatures)) {
+        for (const rawCr of data.creatures) {
+          const ref = parseRef(rawCr);
+          if (!ref) continue;
+          const found = resolveLibraryByName(lib.creatures, 'creatures', ref.name, enabledSources, ref.sourcePack);
+          if (found) {
+            const mode = ref.extra.mode === 'wildshape' ? 'wildshape' : 'companion';
+            store.addCompanionFromLibrary(activeCharId, found.id, mode);
+          }
+        }
+      }
       executed.push(planned.summary);
       continue;
     }
@@ -2757,6 +2932,7 @@ export function buildCodexLlmPrompt(
     '- { "op": "add_species", "data": { name, description?, creatureType?, size?, speed?, darkvision?, features?: Feature[] } }',
     '- { "op": "add_background", "data": { name, description?, abilities?: AbilityKey[], featName?, skills?: string[], toolProficiency?, features?: Feature[] } }',
     '- { "op": "add_glossary", "data": { name, description, aliases?: string[] } }',
+    '- { "op": "add_creature", "target": "library"|"character"|"both", "mode"?: "companion"|"wildshape", "data": { name, customName?, size, creatureType, alignment?, cr?, ac, acFormula?, acNote?, hpMax, hpFormula?, hitDice?, speed: { walk?, fly?, swim?, climb?, burrow?, hover? }, abilities: { str, dex, con, int, wis, cha }, addMasterPbToChecks?, addMasterPbToSaves?, resistances?, immunities?, conditionImmunities?, vulnerabilities?, senses?, passivePerception?, languages?, traits?: [{ name, description }], actions?: [{ name, slot: "action"|"bonus"|"reaction"|"special", attackBonus?, attackFormula?, reachOrRange?, saveAbility?, saveDc?, saveDcFormula?, damageDice?, damageBonus?, damageFormula?, damageType?, recharge?, description }], notes?, sourcePack? } } (universal creature statblock for companions, familiars, steeds, summons & Wild Shape forms)',
     '- { "op": "add_note_person", "data": { name, role?, location?, attitude?: "ally"|"neutral"|"enemy"|"unknown", notes? } }',
     '- { "op": "add_note_org", "data": { name, kind: "organization"|"place"|"item"|"quest"|"other", details? } }',
     '- { "op": "append_notes", "text": string }',
@@ -2765,7 +2941,7 @@ export function buildCodexLlmPrompt(
     '- { "op": "add_board_edge", "boardName"?: string, "data": { from: string, to: string, label?: string, color?: "oxblood"|"royal"|"forest"|"gold"|"ink", style?: "solid"|"dashed", arrow?: "none"|"to"|"both", old?: boolean, hidden?: boolean, attachments?: [{ kind: "person"|"org"|"node", name: string }] } } (connects two board cards or stacked members by name, optionally attaching items/articles directly to the string)',
     '- { "op": "add_custom_tracker", "target": "character"|"class", "className"?: string|"current", "data": CustomTrackerDef }',
     '- { "op": "create_character", "data": { name, level?: 0..20, enabledSources?: string[] (priority order, e.g. ["2014 5e", "2024 SRD"] or ["Homebrew", "2024 SRD"]), className?: string|{name,sourcePack?}, subclassName?, speciesName?, backgroundName?, alignment?, abilities?, hpCurrent?, hpTemp?, hpMaxOverride?, ac?, speed?, skills?, proficientSaves?, proficiencies?, currency?, defenses?, bonuses?, notes? } } (creates a new character AND makes it the active target for all subsequent operations in this JSON array!)',
-    '- { "op": "link_from_library", "data": { className?, subclassName?, speciesName?, backgroundName?, spells?: (string|{name,sourcePack?})[], weapons?: (string|{name,sourcePack?})[], items?: (string|{name,sourcePack?,qty?})[], features?: (string|{name,sourcePack?})[] } } (links existing Library entries by name in priority order of the character\'s enabledSources — zero duplicates!)',
+    '- { "op": "link_from_library", "data": { className?, subclassName?, speciesName?, backgroundName?, spells?: (string|{name,sourcePack?})[], weapons?: (string|{name,sourcePack?})[], items?: (string|{name,sourcePack?,qty?})[], features?: (string|{name,sourcePack?})[], creatures?: (string|{name,sourcePack?,mode?:"companion"|"wildshape"})[] } } (links existing Library entries by name in priority order of the character\'s enabledSources — zero duplicates!)',
     '- { "op": "patch_character", "data": { name?, level?: 0..20, enabledSources?: string[], hpCurrent?, hpTemp?, hpMaxOverride?, hitDieOverride?: 6|8|10|12|null, hitDiceUsed?: number, ac?, speed?, alignment?, abilities?, skills?: Record<skillId, "none"|"prof"|"expert">, proficientSaves?: AbilityKey[], proficiencies?: { armor?, weapons?, tools?, languages? }, currency?: { cp?, sp?, ep?, gp?, pp? }, defenses?: { resistances?, immunities?, vulnerabilities?, senses? }, bonuses?, customTrackers?: CustomTrackerDef[], notes? } }',
     '- NOTE ON SOURCES: Any Library creation op (add_class, add_species, add_background, add_spell, add_item, add_weapon, add_feature, add_glossary) accepts an optional "sourcePack" string (e.g. "2014 5e", "Homebrew", "House Rules"). Use "target": "character" for one-off character-only spells/items/features so the shared Library stays clean!',
     '',
@@ -2830,8 +3006,8 @@ export function buildCodexLlmPrompt(
       `- Class: "${cls?.name ?? activeChar.classId}"${sub ? ` · Subclass: "${sub.name}"` : ''}`,
       `- Enabled Sources (priority order): ${enabledSrcs.join(' > ')}`,
       saveMode === 'both'
-        ? `- SAVE DESTINATION: Use "target": "both" and "sourcePack": "${targetPack}" for reusable new items/spells/features/classes so they are added to BOTH this character and the "${targetPack}" Library pack.`
-        : `- SAVE DESTINATION: Use "target": "character" for new items/weapons/spells/features/actions so they stay private to ${activeChar.name} and NEVER clutter the shared Library (use link_from_library for standard entries already in the Library).`,
+        ? `- SAVE DESTINATION: Use "target": "both" and "sourcePack": "${targetPack}" for reusable new items/spells/features/classes/creatures so they are added to BOTH this character and the "${targetPack}" Library pack.`
+        : `- SAVE DESTINATION: Use "target": "character" for new items/weapons/spells/features/actions/creatures so they stay private to ${activeChar.name} and NEVER clutter the shared Library (use link_from_library for standard entries already in the Library).`,
       `- Existing Resources: ${allRes.length > 0 ? allRes.join(', ') : 'none'}`,
       `- Existing Custom Stats & Dice: ${trackerSummaries.length > 0 ? trackerSummaries.join(', ') : 'none'}`,
       `- Existing Investigation Boards: ${boardSummaries.length > 0 ? boardSummaries.join(', ') : 'none'}`,
@@ -2844,7 +3020,7 @@ export function buildCodexLlmPrompt(
       '',
       'VAULT / LIBRARY MODE:',
       `- You are adding reusable content to the Codex Library under "sourcePack": "${targetPack}".`,
-      `- Use "target": "library" for add_spell / add_weapon / add_item / add_feature / add_action, and set "sourcePack": "${targetPack}" on every new Library entry.`,
+      `- Use "target": "library" for add_spell / add_weapon / add_item / add_feature / add_action / add_creature, and set "sourcePack": "${targetPack}" on every new Library entry.`,
     );
   }
 
@@ -2906,6 +3082,7 @@ export function buildSheetImportLlmPrompt(
   const filteredItems = filterBySelected(library.items, 'items');
   const existingWeapons = filteredItems.filter((i) => i.weapon).map((i) => tagSrc(i, 'items'));
   const existingGear = filteredItems.filter((i) => !i.weapon).map((i) => tagSrc(i, 'items'));
+  const existingCreatures = filterBySelected(library.creatures, 'creatures').map((cr) => tagSrc(cr, 'creatures'));
   const primaryCustomSource = activeSources[0] || DEFAULT_HOMEBREW_SOURCE;
 
   const step1Instruction = activeChar
@@ -2924,10 +3101,10 @@ export function buildSheetImportLlmPrompt(
     step1Instruction,
     '   (Sources are in strict priority order — earlier sources override later ones!)',
     '2. CHECK THE FILTERED LIBRARY CATALOG BELOW BEFORE CREATING ANYTHING:',
-    '   - If a Class, Subclass, Species, Background, Feat, Spell, Weapon, or Item ALREADY APPEARS in the catalog below AND its rules match the sheet → DO NOT recreate it! Reference it BY EXACT NAME in { "op": "link_from_library", "data": { className, subclassName, speciesName, backgroundName, spells: [...], weapons: [...], items: [...], features: [...] } }.',
-    '   - If something on the sheet is NOT listed in the catalog below, OR its rules ACTUALLY DIFFER from the listed version → emit add_class / add_subclass / add_species / add_background / add_spell / add_weapon / add_item / add_feature:',
+    '   - If a Class, Subclass, Species, Background, Feat, Spell, Weapon, Item, or Creature ALREADY APPEARS in the catalog below AND its rules match the sheet → DO NOT recreate it! Reference it BY EXACT NAME in { "op": "link_from_library", "data": { className, subclassName, speciesName, backgroundName, spells: [...], weapons: [...], items: [...], features: [...], creatures: [...] } }.',
+    '   - If something on the sheet is NOT listed in the catalog below, OR its rules ACTUALLY DIFFER from the listed version → emit add_class / add_subclass / add_species / add_background / add_spell / add_weapon / add_item / add_feature / add_creature:',
     `     * For reusable source rules missing from the catalog: set "sourcePack": "${primaryCustomSource}" (or whichever of the selected sources fits best). Put add_class/add_species BEFORE ${activeChar ? 'patch_character' : 'create_character'} or set "assignToCurrent": true on add_class!`,
-    '     * For one-off character-only gear, magic items, or custom abilities: use "target": "character" so they stay private to this hero and NEVER clutter the shared Library!',
+    '     * For one-off character-only gear, magic items, creatures, or custom abilities: use "target": "character" so they stay private to this hero and NEVER clutter the shared Library!',
     '',
     `FILTERED LIBRARY CATALOG (priority order: ${activeSources.join(' > ')}; untagged entries are "${DEFAULT_SRD_SOURCE}"):`,
     `- Classes & Subclasses (${existingClasses.length}): ${existingClasses.join('; ') || 'none'}`,
@@ -2937,5 +3114,6 @@ export function buildSheetImportLlmPrompt(
     `- Weapons (${existingWeapons.length}): ${existingWeapons.join(', ') || 'none'}`,
     `- Gear & Items (${existingGear.length}): ${existingGear.join(', ') || 'none'}`,
     `- Spells (${existingSpells.length}): ${existingSpells.join(', ') || 'none'}`,
+    `- Creature Stat Blocks (${existingCreatures.length}): ${existingCreatures.join(', ') || 'none'}`,
   ].join('\n');
 }
