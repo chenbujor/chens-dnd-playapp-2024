@@ -107,6 +107,8 @@ const MEMBER_H = 54;
 const MEMBER_GAP = 6;
 const STACK_PAD_TOP = 8;
 const STACK_PAD_BOTTOM = 10;
+const NESTED_STACK_PAD_TOP = 6;
+const NESTED_STACK_PAD_BOTTOM = 6;
 
 const EDGE_COLORS: Record<
   InvestigationEdgeColor,
@@ -531,6 +533,77 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     return m;
   }, [activeBoard.nodes, nodeMap]);
 
+  // Walk ancestor groups upward from a node (cycle-safe)
+  const getAncestorGroupIds = useCallback(
+    (nodeId: string): string[] => {
+      const chain: string[] = [];
+      const visited = new Set<string>([nodeId]);
+      let cur = memberToGroup.get(nodeId)?.groupId;
+      while (cur && !visited.has(cur)) {
+        chain.push(cur);
+        visited.add(cur);
+        cur = memberToGroup.get(cur)?.groupId;
+      }
+      return chain;
+    },
+    [memberToGroup],
+  );
+
+  // True if ancestorId is an ancestor group of nodeId (or equals nodeId)
+  const isAncestorOf = useCallback(
+    (ancestorId: string, nodeId: string): boolean => {
+      if (ancestorId === nodeId) return true;
+      return getAncestorGroupIds(nodeId).includes(ancestorId);
+    },
+    [getAncestorGroupIds],
+  );
+
+  // Nested (inside) groups expand ONLY when they (or one of their descendants) are selected
+  const isNestedGroupExpanded = useCallback(
+    (groupId: string): boolean => {
+      if (!selectedNodeId) return false;
+      return selectedNodeId === groupId || isAncestorOf(groupId, selectedNodeId);
+    },
+    [selectedNodeId, isAncestorOf],
+  );
+
+  // Recursive rendered height of a member row inside a group (including expanded nested groups)
+  const getMemberRenderedHeight = useCallback(
+    (node: InvestigationBoardNode, depth = 1): number => {
+      if (!node.isGroup || depth > 8) return MEMBER_H;
+      if (!isNestedGroupExpanded(node.id)) return MEMBER_H;
+      const kids = (node.memberIds ?? [])
+        .map((id) => nodeMap.get(id))
+        .filter((x): x is InvestigationBoardNode => Boolean(x) && x.id !== node.id);
+      if (kids.length === 0) {
+        return MEMBER_H + NESTED_STACK_PAD_TOP + 28 + NESTED_STACK_PAD_BOTTOM;
+      }
+      const kidsH =
+        kids.reduce((sum, k) => sum + getMemberRenderedHeight(k, depth + 1), 0) +
+        Math.max(0, kids.length - 1) * MEMBER_GAP;
+      return MEMBER_H + NESTED_STACK_PAD_TOP + kidsH + NESTED_STACK_PAD_BOTTOM;
+    },
+    [isNestedGroupExpanded, nodeMap],
+  );
+
+  // Rendered height of a top-level group stack
+  const getTopLevelGroupHeight = useCallback(
+    (group: InvestigationBoardNode): number => {
+      if (!group.isGroup || group.collapsed || !group.memberIds?.length) {
+        return GROUP_HEADER_H + 24;
+      }
+      const kids = group.memberIds
+        .map((id) => nodeMap.get(id))
+        .filter((x): x is InvestigationBoardNode => Boolean(x) && x.id !== group.id);
+      if (kids.length === 0) return GROUP_HEADER_H + 24;
+      const kidsH =
+        kids.reduce((sum, k) => sum + getMemberRenderedHeight(k, 1), 0) +
+        Math.max(0, kids.length - 1) * MEMBER_GAP;
+      return GROUP_HEADER_H + STACK_PAD_TOP + kidsH + STACK_PAD_BOTTOM;
+    },
+    [nodeMap, getMemberRenderedHeight],
+  );
+
   // Map cardId -> parentDeckId
   const cardToDeck = useMemo(() => {
     const m = new Map<string, string>();
@@ -550,6 +623,60 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const topLevelNodes = useMemo(
     () => activeBoard.nodes.filter((n) => !memberToGroup.has(n.id) && !cardToDeck.has(n.id)),
     [activeBoard.nodes, memberToGroup, cardToDeck],
+  );
+
+  // Find the deepest visible group (including currently expanded nested groups) under (wx, wy), excluding cycles
+  const findDropGroupAt = useCallback(
+    (wx: number, wy: number, draggedId: string, excludeGroupId?: string): string | null => {
+      const drillNested = (
+        parent: InvestigationBoardNode,
+        startY: number,
+        depth: number,
+      ): string => {
+        if (depth > 8) return parent.id;
+        const kids = (parent.memberIds ?? [])
+          .map((id) => nodeMap.get(id))
+          .filter((x): x is InvestigationBoardNode => Boolean(x) && x.id !== parent.id);
+        let curY = startY;
+        for (const kid of kids) {
+          const kh = getMemberRenderedHeight(kid, depth);
+          if (
+            kid.isGroup &&
+            isNestedGroupExpanded(kid.id) &&
+            kid.id !== draggedId &&
+            kid.id !== excludeGroupId &&
+            !isAncestorOf(draggedId, kid.id) &&
+            wy >= curY &&
+            wy <= curY + kh
+          ) {
+            return drillNested(kid, curY + MEMBER_H + NESTED_STACK_PAD_TOP, depth + 1);
+          }
+          curY += kh + MEMBER_GAP;
+        }
+        return parent.id;
+      };
+
+      for (const other of topLevelNodes) {
+        if (
+          other.id === draggedId ||
+          other.id === excludeGroupId ||
+          !other.isGroup ||
+          other.hidden ||
+          isAncestorOf(draggedId, other.id)
+        ) {
+          continue;
+        }
+        const gh = getTopLevelGroupHeight(other);
+        if (wx >= other.x && wx <= other.x + CARD_W && wy >= other.y && wy <= other.y + gh) {
+          if (!other.collapsed && other.memberIds?.length) {
+            return drillNested(other, other.y + GROUP_HEADER_H + STACK_PAD_TOP, 1);
+          }
+          return other.id;
+        }
+      }
+      return null;
+    },
+    [topLevelNodes, nodeMap, getTopLevelGroupHeight, getMemberRenderedHeight, isNestedGroupExpanded, isAncestorOf],
   );
 
   // Effective position of a top-level node (accounting for single or multi-select live drag)
@@ -682,36 +809,55 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         const dPos = getNodePos(deck);
         return { x: dPos.x + CARD_W / 2, y: dPos.y + 4 };
       }
-      const membership = memberToGroup.get(nodeId);
-      if (membership) {
-        const group = nodeMap.get(membership.groupId);
-        if (!group) return null;
-        const groupDeckId = cardToDeck.get(group.id);
+      const ancestors = getAncestorGroupIds(nodeId);
+      if (ancestors.length > 0) {
+        // Path from root top-level group down to nodeId
+        const pathDown = [...ancestors.reverse(), nodeId];
+        const rootGroup = nodeMap.get(pathDown[0]);
+        if (!rootGroup) return null;
+        const groupDeckId = cardToDeck.get(rootGroup.id);
         if (groupDeckId) {
           const deck = nodeMap.get(groupDeckId);
           if (!deck) return null;
           const dPos = getNodePos(deck);
           return { x: dPos.x + CARD_W / 2, y: dPos.y + 4 };
         }
-        const gPos = getNodePos(group);
-        if (group.collapsed) {
+        const gPos = getNodePos(rootGroup);
+        if (rootGroup.collapsed) {
           return { x: gPos.x + CARD_W / 2, y: gPos.y + 8 };
         }
-        const memberCenterY =
-          gPos.y +
-          GROUP_HEADER_H +
-          STACK_PAD_TOP +
-          membership.index * (MEMBER_H + MEMBER_GAP) +
-          MEMBER_H / 2;
         const gCenterX = gPos.x + CARD_W / 2;
         const anchorX =
           towardX !== undefined && towardX < gCenterX ? gPos.x + 6 : gPos.x + CARD_W - 6;
-        return { x: anchorX, y: memberCenterY };
+
+        let curY = gPos.y + GROUP_HEADER_H + STACK_PAD_TOP;
+        for (let level = 0; level < pathDown.length - 1; level++) {
+          const parentId = pathDown[level];
+          const childId = pathDown[level + 1];
+          const parentNode = nodeMap.get(parentId);
+          if (!parentNode) break;
+          const siblings = (parentNode.memberIds ?? [])
+            .map((sid) => nodeMap.get(sid))
+            .filter((x): x is InvestigationBoardNode => Boolean(x) && x.id !== parentId);
+          for (const sib of siblings) {
+            if (sib.id === childId) break;
+            curY += getMemberRenderedHeight(sib, level + 1) + MEMBER_GAP;
+          }
+          // If this child is an intermediate nested group that is currently collapsed, anchor to it
+          const isTarget = level + 1 === pathDown.length - 1;
+          if (!isTarget) {
+            if (!isNestedGroupExpanded(childId)) {
+              return { x: anchorX, y: curY + MEMBER_H / 2 };
+            }
+            curY += MEMBER_H + NESTED_STACK_PAD_TOP;
+          }
+        }
+        return { x: anchorX, y: curY + MEMBER_H / 2 };
       }
       const pos = getNodePos(node);
       return { x: pos.x + CARD_W / 2, y: node.isDeck ? pos.y + 4 : pos.y + 8 };
     },
-    [nodeMap, memberToGroup, cardToDeck, getNodePos],
+    [nodeMap, cardToDeck, getNodePos, getAncestorGroupIds, getMemberRenderedHeight, isNestedGroupExpanded],
   );
 
   // Center of viewport in world coordinates
@@ -729,12 +875,19 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const focusNode = useCallback(
     (nodeId: string) => {
       const targetNode = nodeMap.get(nodeId);
-      const mem = memberToGroup.get(nodeId);
-      const parentGroup = mem ? nodeMap.get(mem.groupId) : undefined;
-      const deckId = cardToDeck.get(nodeId) ?? (mem ? cardToDeck.get(mem.groupId) : undefined);
+      const ancestorIds = getAncestorGroupIds(nodeId);
+      const ancestorNodes = ancestorIds
+        .map((id) => nodeMap.get(id))
+        .filter((x): x is InvestigationBoardNode => Boolean(x));
+      const rootId = ancestorIds.length > 0 ? ancestorIds[ancestorIds.length - 1] : nodeId;
+      const deckId = cardToDeck.get(nodeId) ?? cardToDeck.get(rootId);
       const parentDeck = deckId ? nodeMap.get(deckId) : undefined;
-      if (targetNode?.hidden || parentGroup?.hidden || parentDeck?.hidden) setShowHiddenNodes(true);
-      if (targetNode?.old || parentGroup?.old || parentDeck?.old) setShowOldConnections(true);
+      if (targetNode?.hidden || ancestorNodes.some((g) => g.hidden) || parentDeck?.hidden) {
+        setShowHiddenNodes(true);
+      }
+      if (targetNode?.old || ancestorNodes.some((g) => g.old) || parentDeck?.old) {
+        setShowOldConnections(true);
+      }
       const anchor = getNodeAnchor(nodeId);
       const el = canvasRef.current;
       if (!anchor || !el) return;
@@ -750,7 +903,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       setPulseNodeId(nodeId);
       window.setTimeout(() => setPulseNodeId((cur) => (cur === nodeId ? null : cur)), 1400);
     },
-    [getNodeAnchor, viewport.zoom, nodeMap, memberToGroup],
+    [getNodeAnchor, viewport.zoom, nodeMap, getAncestorGroupIds, cardToDeck],
   );
 
   // Fit all visible nodes in view
@@ -771,7 +924,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     for (const n of fitList) {
       const stackExtra =
         n.isGroup && !n.collapsed && n.memberIds?.length
-          ? GROUP_HEADER_H + STACK_PAD_TOP + n.memberIds.length * (MEMBER_H + MEMBER_GAP) + STACK_PAD_BOTTOM
+          ? getTopLevelGroupHeight(n)
           : CARD_MIN_H + 36;
       minX = Math.min(minX, n.x);
       minY = Math.min(minY, n.y);
@@ -1075,25 +1228,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       }
       setHoverDeckId(foundDeck);
 
-      if (!foundDeck && d.groupIds.length <= 1 && draggedNode && !draggedNode.isGroup && !draggedNode.isDeck) {
-        let foundGroup: string | null = null;
-        for (const other of topLevelNodes) {
-          if (other.id === d.nodeId || !other.isGroup || other.hidden) continue;
-          const groupHeight =
-            !other.collapsed && other.memberIds?.length
-              ? GROUP_HEADER_H + STACK_PAD_TOP + other.memberIds.length * (MEMBER_H + MEMBER_GAP) + STACK_PAD_BOTTOM
-              : GROUP_HEADER_H + 24;
-          if (
-            centerX >= other.x &&
-            centerX <= other.x + CARD_W &&
-            centerY >= other.y &&
-            centerY <= other.y + groupHeight
-          ) {
-            foundGroup = other.id;
-            break;
-          }
-        }
-        setHoverGroupId(foundGroup);
+      if (!foundDeck && d.groupIds.length <= 1 && draggedNode && !draggedNode.isDeck) {
+        setHoverGroupId(findDropGroupAt(centerX, centerY, d.nodeId));
       } else {
         setHoverGroupId(null);
       }
@@ -1122,7 +1258,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         for (const n of topLevelNodes) {
           if (!showHiddenNodes && n.hidden) continue;
           const nh = n.isGroup && !n.collapsed && n.memberIds?.length
-            ? GROUP_HEADER_H + STACK_PAD_TOP + n.memberIds.length * (MEMBER_H + MEMBER_GAP) + STACK_PAD_BOTTOM
+            ? getTopLevelGroupHeight(n)
             : 96;
           const overlaps = n.x <= maxX && n.x + CARD_W >= minX && n.y <= maxY && n.y + nh >= minY;
           if (overlaps) next.add(n.id);
@@ -1226,7 +1362,12 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               setSelectedNodeId(targetDeck);
             }
           }
-        } else if (targetGroup && targetGroup !== d.nodeId && d.groupIds.length <= 1) {
+        } else if (
+          targetGroup &&
+          targetGroup !== d.nodeId &&
+          !isAncestorOf(d.nodeId, targetGroup) &&
+          d.groupIds.length <= 1
+        ) {
           // Stack this node into targetGroup
           updateActiveBoard((b) => ({
             ...b,
@@ -1510,16 +1651,10 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
             dropDeckId = other.id;
             break;
           }
-        } else if (!node.isGroup && other.isGroup) {
-          const groupHeight =
-            !other.collapsed && other.memberIds?.length
-              ? GROUP_HEADER_H + STACK_PAD_TOP + other.memberIds.length * (MEMBER_H + MEMBER_GAP) + STACK_PAD_BOTTOM
-              : GROUP_HEADER_H + 24;
-          if (cx >= other.x && cx <= other.x + CARD_W && cy >= other.y && cy <= other.y + groupHeight) {
-            dropGroupId = other.id;
-            break;
-          }
         }
+      }
+      if (!dropDeckId) {
+        dropGroupId = findDropGroupAt(cx, cy, node.id);
       }
     }
 
@@ -1697,16 +1832,10 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               targetDeckId = other.id;
               break;
             }
-          } else if (other.isGroup) {
-            const gh =
-              !other.collapsed && other.memberIds?.length
-                ? GROUP_HEADER_H + STACK_PAD_TOP + other.memberIds.length * (MEMBER_H + MEMBER_GAP) + STACK_PAD_BOTTOM
-                : GROUP_HEADER_H + 24;
-            if (cx >= other.x && cx <= other.x + CARD_W && cy >= other.y && cy <= other.y + gh) {
-              targetGroupId = other.id;
-              break;
-            }
           }
+        }
+        if (!targetDeckId) {
+          targetGroupId = findDropGroupAt(cx, cy, memberId, groupId);
         }
 
         updateActiveBoard((b) => ({
@@ -1766,7 +1895,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         const cy = worldY + 32;
         let targetDeckId: string | null = null;
         let targetGroupId: string | null = null;
-        const draggedCard = nodeMap.get(cardId);
         for (const other of topLevelNodes) {
           if (other.id === deckId || other.id === cardId || other.hidden) continue;
           if (other.isDeck) {
@@ -1774,16 +1902,10 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               targetDeckId = other.id;
               break;
             }
-          } else if (other.isGroup && !draggedCard?.isGroup) {
-            const gh =
-              !other.collapsed && other.memberIds?.length
-                ? GROUP_HEADER_H + STACK_PAD_TOP + other.memberIds.length * (MEMBER_H + MEMBER_GAP) + STACK_PAD_BOTTOM
-                : GROUP_HEADER_H + 24;
-            if (cx >= other.x && cx <= other.x + CARD_W && cy >= other.y && cy <= other.y + gh) {
-              targetGroupId = other.id;
-              break;
-            }
           }
+        }
+        if (!targetDeckId) {
+          targetGroupId = findDropGroupAt(cx, cy, cardId);
         }
 
         const srcDeck = nodeMap.get(deckId);
@@ -2023,9 +2145,10 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
   // Unstack a member from its parent group
   const unstackMember = (groupId: string, memberId: string) => {
-    const group = nodeMap.get(groupId);
-    const gx = group ? group.x + CARD_W + 36 : 120;
-    const gy = group ? group.y + 20 : 120;
+    const ancestors = getAncestorGroupIds(groupId);
+    const rootGroup = nodeMap.get(ancestors.length > 0 ? ancestors[ancestors.length - 1] : groupId);
+    const gx = rootGroup ? rootGroup.x + CARD_W + 36 : 120;
+    const gy = rootGroup ? rootGroup.y + 20 : 120;
     updateActiveBoard((b) => ({
       ...b,
       nodes: b.nodes.map((n) => {
@@ -2369,7 +2492,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     if (nextOld && !showOldConnections) setSelectedNodeIds(new Set());
   };
 
-  // True if this node, its parent group, or its parent deck is marked Old / Resolved
+  // True if this node, any ancestor group, or its parent deck is marked Old / Resolved
   const isNodeOld = useCallback(
     (nodeId: string): boolean => {
       const n = nodeMap.get(nodeId);
@@ -2377,19 +2500,18 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       if (n.old) return true;
       const deckId = cardToDeck.get(nodeId);
       if (deckId && nodeMap.get(deckId)?.old) return true;
-      const mem = memberToGroup.get(nodeId);
-      if (mem) {
-        const g = nodeMap.get(mem.groupId);
-        if (g?.old) return true;
-        const gDeckId = cardToDeck.get(mem.groupId);
+      const ancestors = getAncestorGroupIds(nodeId);
+      for (const gid of ancestors) {
+        if (nodeMap.get(gid)?.old) return true;
+        const gDeckId = cardToDeck.get(gid);
         if (gDeckId && nodeMap.get(gDeckId)?.old) return true;
       }
       return false;
     },
-    [nodeMap, memberToGroup, cardToDeck],
+    [nodeMap, getAncestorGroupIds, cardToDeck],
   );
 
-  // True if this node, its parent group, or its parent deck is marked hidden
+  // True if this node, any ancestor group, or its parent deck is marked hidden
   const isNodeHidden = useCallback(
     (nodeId: string): boolean => {
       const n = nodeMap.get(nodeId);
@@ -2397,16 +2519,15 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       if (n.hidden) return true;
       const deckId = cardToDeck.get(nodeId);
       if (deckId && nodeMap.get(deckId)?.hidden) return true;
-      const mem = memberToGroup.get(nodeId);
-      if (mem) {
-        const g = nodeMap.get(mem.groupId);
-        if (g?.hidden) return true;
-        const gDeckId = cardToDeck.get(mem.groupId);
+      const ancestors = getAncestorGroupIds(nodeId);
+      for (const gid of ancestors) {
+        if (nodeMap.get(gid)?.hidden) return true;
+        const gDeckId = cardToDeck.get(gid);
         if (gDeckId && nodeMap.get(gDeckId)?.hidden) return true;
       }
       return false;
     },
-    [nodeMap, memberToGroup, cardToDeck],
+    [nodeMap, getAncestorGroupIds, cardToDeck],
   );
 
   const visibleTopLevelNodes = useMemo(
@@ -2424,19 +2545,21 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     [topLevelNodes, activeBoard.edges],
   );
 
-  // Helper to resolve which Deck (if any) contains a node (directly or via its parent group)
+  // Helper to resolve which Deck (if any) contains a node (directly or via any ancestor group)
   const getContainingDeckId = useCallback(
     (nodeId: string): string | undefined => {
       const direct = cardToDeck.get(nodeId);
       if (direct) return direct;
-      const mem = memberToGroup.get(nodeId);
-      if (mem) return cardToDeck.get(mem.groupId);
+      for (const gid of getAncestorGroupIds(nodeId)) {
+        const dId = cardToDeck.get(gid);
+        if (dId) return dId;
+      }
       return undefined;
     },
-    [cardToDeck, memberToGroup],
+    [cardToDeck, getAncestorGroupIds],
   );
 
-  // True if this node is not in a Deck, or is the currently visible active card (or member of it) in its Deck
+  // True if this node is not in a Deck, or is the currently visible active card (or descendant of it) in its Deck
   const isActiveInDeck = useCallback(
     (nodeId: string): boolean => {
       const deckId = getContainingDeckId(nodeId);
@@ -2447,9 +2570,9 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       if (cards.length === 0) return false;
       const activeIdx = ((deck.deckActiveIndex ?? 0) % cards.length + cards.length) % cards.length;
       const activeCardId = cards[activeIdx];
-      return nodeId === activeCardId || memberToGroup.get(nodeId)?.groupId === activeCardId;
+      return nodeId === activeCardId || isAncestorOf(activeCardId, nodeId);
     },
-    [getContainingDeckId, nodeMap, memberToGroup],
+    [getContainingDeckId, nodeMap, isAncestorOf],
   );
 
   // Visible edges (respecting Show Old, Hidden Nodes/Edges, internal Deck edges, and active Deck card)
@@ -2510,20 +2633,26 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const highlightedNodeIds = useMemo(() => {
     if (!activeHighlightId) return null;
     const set = new Set<string>([activeHighlightId]);
-    // Also include parent group if member is highlighted
-    const mem = memberToGroup.get(activeHighlightId);
-    if (mem) set.add(mem.groupId);
-    // Include members if group is highlighted
-    const hNode = nodeMap.get(activeHighlightId);
-    if (hNode?.isGroup && hNode.memberIds) {
-      for (const mid of hNode.memberIds) set.add(mid);
-    }
+    // Also include all ancestor groups if a nested member is highlighted
+    for (const gid of getAncestorGroupIds(activeHighlightId)) set.add(gid);
+    // Include all descendants if a group is highlighted
+    const addDescendants = (gid: string, visited = new Set<string>()) => {
+      const gn = nodeMap.get(gid);
+      if (!gn?.isGroup || !gn.memberIds) return;
+      for (const mid of gn.memberIds) {
+        if (visited.has(mid)) continue;
+        visited.add(mid);
+        set.add(mid);
+        addDescendants(mid, visited);
+      }
+    };
+    addDescendants(activeHighlightId);
     for (const e of visibleEdges) {
       if (e.fromNodeId === activeHighlightId) set.add(e.toNodeId);
       if (e.toNodeId === activeHighlightId) set.add(e.fromNodeId);
     }
     return set;
-  }, [activeHighlightId, memberToGroup, nodeMap, visibleEdges]);
+  }, [activeHighlightId, getAncestorGroupIds, nodeMap, visibleEdges]);
 
   // Search results across active board nodes
   const searchMatches = useMemo(() => {
@@ -3817,169 +3946,278 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                         </div>
                       ) : (
                         <div className="flex flex-col" style={{ gap: MEMBER_GAP }}>
-                          {members.map((m, idx) => {
-                            const mInfo = resolveNode(m);
-                            const mSelected = selectedNodeId === m.id;
-                            const isDraggingThisMember = draggingGroupMember?.memberId === m.id;
-                            const isMemberDropTarget =
-                              groupMemberDropIdx?.groupId === node.id &&
-                              groupMemberDropIdx.idx === idx &&
-                              draggingGroupMember?.memberId !== m.id;
-                            return (
-                              <div
-                                key={m.id}
-                                draggable={!connectingFromId && !connectingFromIds}
-                                onDragStart={(e) => {
-                                  e.stopPropagation();
-                                  setDraggingGroupMember({ groupId: node.id, memberId: m.id });
-                                  e.dataTransfer.setData(
-                                    'application/x-codex-group-member',
-                                    JSON.stringify({ groupId: node.id, memberId: m.id }),
-                                  );
-                                  e.dataTransfer.effectAllowed = 'move';
-                                }}
-                                onDragOver={(e) => {
-                                  if (!draggingGroupMember) return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  e.dataTransfer.dropEffect = 'move';
-                                  if (
-                                    groupMemberDropIdx?.groupId !== node.id ||
-                                    groupMemberDropIdx.idx !== idx
-                                  ) {
-                                    setGroupMemberDropIdx({ groupId: node.id, idx });
-                                  }
-                                }}
-                                onDragLeave={() => {
-                                  if (
-                                    groupMemberDropIdx?.groupId === node.id &&
-                                    groupMemberDropIdx.idx === idx
-                                  ) {
-                                    setGroupMemberDropIdx(null);
-                                  }
-                                }}
-                                onDrop={(e) => {
-                                  if (!draggingGroupMember) return;
-                                  e.preventDefault();
-                                  e.stopPropagation();
-                                  const src = draggingGroupMember;
-                                  setDraggingGroupMember(null);
-                                  setGroupMemberDropIdx(null);
-                                  if (src.memberId === m.id) return;
+                          {(() => {
+                            const renderMember = (
+                              parentGroup: InvestigationBoardNode,
+                              m: InvestigationBoardNode,
+                              idx: number,
+                              siblings: InvestigationBoardNode[],
+                              depth: number,
+                            ): React.ReactNode => {
+                              const mInfo = resolveNode(m);
+                              const mSelected = selectedNodeId === m.id;
+                              const isDraggingThisMember = draggingGroupMember?.memberId === m.id;
+                              const isMemberDropTarget =
+                                groupMemberDropIdx?.groupId === parentGroup.id &&
+                                groupMemberDropIdx.idx === idx &&
+                                draggingGroupMember?.memberId !== m.id;
+                              const subMembers =
+                                m.isGroup && depth < 8
+                                  ? (m.memberIds ?? [])
+                                      .map((sid) => nodeMap.get(sid))
+                                      .filter((x): x is InvestigationBoardNode => Boolean(x) && x.id !== m.id)
+                                  : [];
+                              const nestedExpanded = m.isGroup && isNestedGroupExpanded(m.id);
+                              const isNestedDropTarget = m.isGroup && hoverGroupId === m.id;
 
-                                  if (src.groupId === node.id) {
-                                    // Reorder within the same group
-                                    const curIds = members.map((x) => x.id);
-                                    const fromIdx = curIds.indexOf(src.memberId);
-                                    if (fromIdx === -1) return;
-                                    const nextIds = [...curIds];
-                                    nextIds.splice(fromIdx, 1);
-                                    nextIds.splice(idx, 0, src.memberId);
-                                    updateActiveBoard((b) => ({
-                                      ...b,
-                                      nodes: b.nodes.map((n) =>
-                                        n.id === node.id ? { ...n, memberIds: nextIds } : n,
-                                      ),
-                                    }));
-                                  } else {
-                                    // Move directly from another group into this group at idx
-                                    updateActiveBoard((b) => ({
-                                      ...b,
-                                      nodes: b.nodes.map((n) => {
-                                        if (n.id === src.groupId) {
-                                          return {
-                                            ...n,
-                                            memberIds: (n.memberIds ?? []).filter(
-                                              (x) => x !== src.memberId,
-                                            ),
-                                          };
-                                        }
-                                        if (n.id === node.id) {
-                                          const nextIds = (n.memberIds ?? []).filter(
-                                            (x) => x !== src.memberId,
-                                          );
-                                          nextIds.splice(idx, 0, src.memberId);
-                                          return { ...n, memberIds: nextIds };
-                                        }
-                                        return n;
-                                      }),
-                                    }));
-                                  }
-                                }}
-                                onDragEnd={() => {
-                                  setDraggingGroupMember(null);
-                                  setGroupMemberDropIdx(null);
-                                }}
-                                onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  if (connectingFromId || connectingFromIds) {
-                                    justFinishedConnectRef.current = true;
-                                    finishConnection(m.id);
-                                  }
-                                }}
-                                onClick={(e) => handleNodeClick(e, m.id)}
-                                onMouseEnter={() => setHoveredNodeId(m.id)}
-                                onMouseLeave={() =>
-                                  setHoveredNodeId((cur) => (cur === m.id ? null : cur))
-                                }
-                                style={{ height: MEMBER_H }}
-                                title="Drag up/down to reorder, or drag out onto the board"
-                                className={cn(
-                                  'relative rounded-sm border bg-parchment-light px-1.5 py-1 flex items-center gap-1.5 cursor-grab active:cursor-grabbing transition-all',
-                                  mSelected
-                                    ? 'border-oxblood ring-1 ring-oxblood'
-                                    : 'border-ink/35 hover:border-oxblood/70',
-                                  isDraggingThisMember && 'opacity-45',
-                                  isMemberDropTarget && 'ring-2 ring-oxblood border-oxblood',
-                                )}
-                              >
-                                {mInfo.imageUrl ? (
-                                  <img
-                                    src={mInfo.imageUrl}
-                                    alt={mInfo.title}
-                                    draggable={false}
-                                    className="h-9 w-9 rounded-sm object-cover border border-ink/25 shrink-0"
-                                  />
-                                ) : (
-                                  <div className="h-9 w-9 rounded-sm bg-ink/10 border border-ink/20 flex items-center justify-center font-display text-xs text-oxblood-deep shrink-0">
-                                    {mInfo.title.slice(0, 2).toUpperCase()}
+                              return (
+                                <div key={m.id} className="flex flex-col">
+                                  <div
+                                    draggable={!connectingFromId && !connectingFromIds}
+                                    onDragStart={(e) => {
+                                      e.stopPropagation();
+                                      setDraggingGroupMember({ groupId: parentGroup.id, memberId: m.id });
+                                      e.dataTransfer.setData(
+                                        'application/x-codex-group-member',
+                                        JSON.stringify({ groupId: parentGroup.id, memberId: m.id }),
+                                      );
+                                      e.dataTransfer.effectAllowed = 'move';
+                                    }}
+                                    onDragOver={(e) => {
+                                      if (!draggingGroupMember) return;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      e.dataTransfer.dropEffect = 'move';
+                                      if (
+                                        groupMemberDropIdx?.groupId !== parentGroup.id ||
+                                        groupMemberDropIdx.idx !== idx
+                                      ) {
+                                        setGroupMemberDropIdx({ groupId: parentGroup.id, idx });
+                                      }
+                                    }}
+                                    onDragLeave={() => {
+                                      if (
+                                        groupMemberDropIdx?.groupId === parentGroup.id &&
+                                        groupMemberDropIdx.idx === idx
+                                      ) {
+                                        setGroupMemberDropIdx(null);
+                                      }
+                                    }}
+                                    onDrop={(e) => {
+                                      if (!draggingGroupMember) return;
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      const src = draggingGroupMember;
+                                      setDraggingGroupMember(null);
+                                      setGroupMemberDropIdx(null);
+                                      if (src.memberId === m.id) return;
+                                      if (isAncestorOf(src.memberId, parentGroup.id)) return;
+
+                                      if (src.groupId === parentGroup.id) {
+                                        // Reorder within the same group
+                                        const curIds = siblings.map((x) => x.id);
+                                        const fromIdx = curIds.indexOf(src.memberId);
+                                        if (fromIdx === -1) return;
+                                        const nextIds = [...curIds];
+                                        nextIds.splice(fromIdx, 1);
+                                        nextIds.splice(idx, 0, src.memberId);
+                                        updateActiveBoard((b) => ({
+                                          ...b,
+                                          nodes: b.nodes.map((n) =>
+                                            n.id === parentGroup.id ? { ...n, memberIds: nextIds } : n,
+                                          ),
+                                        }));
+                                      } else {
+                                        // Move directly from another group into this group at idx
+                                        updateActiveBoard((b) => ({
+                                          ...b,
+                                          nodes: b.nodes.map((n) => {
+                                            if (n.id === src.groupId) {
+                                              return {
+                                                ...n,
+                                                memberIds: (n.memberIds ?? []).filter(
+                                                  (x) => x !== src.memberId,
+                                                ),
+                                              };
+                                            }
+                                            if (n.id === parentGroup.id) {
+                                              const nextIds = (n.memberIds ?? []).filter(
+                                                (x) => x !== src.memberId,
+                                              );
+                                              nextIds.splice(idx, 0, src.memberId);
+                                              return { ...n, memberIds: nextIds };
+                                            }
+                                            return n;
+                                          }),
+                                        }));
+                                      }
+                                    }}
+                                    onDragEnd={() => {
+                                      setDraggingGroupMember(null);
+                                      setGroupMemberDropIdx(null);
+                                    }}
+                                    onPointerDown={(e) => {
+                                      e.stopPropagation();
+                                      if (connectingFromId || connectingFromIds) {
+                                        justFinishedConnectRef.current = true;
+                                        finishConnection(m.id);
+                                      }
+                                    }}
+                                    onClick={(e) => handleNodeClick(e, m.id)}
+                                    onMouseEnter={() => setHoveredNodeId(m.id)}
+                                    onMouseLeave={() =>
+                                      setHoveredNodeId((cur) => (cur === m.id ? null : cur))
+                                    }
+                                    style={{ height: MEMBER_H }}
+                                    title={
+                                      m.isGroup
+                                        ? 'Click to select & expand nested group · Drag to reorder or unstack'
+                                        : 'Drag up/down to reorder, or drag out onto the board'
+                                    }
+                                    className={cn(
+                                      'relative rounded-sm border bg-parchment-light px-1.5 py-1 flex items-center gap-1.5 cursor-grab active:cursor-grabbing transition-all',
+                                      m.isGroup && 'border-l-[3px] border-l-oxblood/75',
+                                      mSelected
+                                        ? 'border-oxblood ring-1 ring-oxblood'
+                                        : isNestedDropTarget
+                                        ? 'border-gold ring-2 ring-gold bg-gold/10'
+                                        : 'border-ink/35 hover:border-oxblood/70',
+                                      isDraggingThisMember && 'opacity-45',
+                                      isMemberDropTarget && 'ring-2 ring-oxblood border-oxblood',
+                                    )}
+                                  >
+                                    {mInfo.imageUrl ? (
+                                      <img
+                                        src={mInfo.imageUrl}
+                                        alt={mInfo.title}
+                                        draggable={false}
+                                        className="h-9 w-9 rounded-sm object-cover border border-ink/25 shrink-0"
+                                      />
+                                    ) : (
+                                      <div className="h-9 w-9 rounded-sm bg-ink/10 border border-ink/20 flex items-center justify-center font-display text-xs text-oxblood-deep shrink-0">
+                                        {m.isGroup ? (
+                                          <Layers className="h-4 w-4 text-oxblood-deep" />
+                                        ) : (
+                                          mInfo.title.slice(0, 2).toUpperCase()
+                                        )}
+                                      </div>
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="font-display text-[0.7rem] font-semibold text-ink truncate leading-tight flex items-center gap-1">
+                                        <span className="truncate">{mInfo.title}</span>
+                                        {m.isGroup &&
+                                          (nestedExpanded ? (
+                                            <ChevronDown className="h-3 w-3 text-oxblood-deep shrink-0" />
+                                          ) : (
+                                            <ChevronRight className="h-3 w-3 text-ink-faded shrink-0" />
+                                          ))}
+                                      </div>
+                                      <div className="text-[0.58rem] text-ink-faded truncate">
+                                        {m.isGroup
+                                          ? `Group · ${subMembers.length} ${subMembers.length === 1 ? 'member' : 'members'}`
+                                          : mInfo.subtitle || mInfo.badge}
+                                      </div>
+                                    </div>
+                                    {sheetEditMode && (
+                                      <div className="flex flex-col items-center gap-0.5 shrink-0">
+                                        <button
+                                          type="button"
+                                          onClick={(e) => startConnection(e, m.id)}
+                                          className="rounded p-0.5 text-oxblood-deep hover:bg-oxblood/15"
+                                          title="Connect from this member"
+                                        >
+                                          <Link2 className="h-3 w-3" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            unstackMember(parentGroup.id, m.id);
+                                          }}
+                                          className="rounded p-0.5 text-ink-faded hover:text-oxblood-deep"
+                                          title="Unstack member"
+                                        >
+                                          <Unlink className="h-2.5 w-2.5" />
+                                        </button>
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                                <div className="min-w-0 flex-1">
-                                  <div className="font-display text-[0.7rem] font-semibold text-ink truncate leading-tight">
-                                    {mInfo.title}
-                                  </div>
-                                  <div className="text-[0.58rem] text-ink-faded truncate">
-                                    {mInfo.subtitle || mInfo.badge}
-                                  </div>
-                                </div>
-                                {sheetEditMode && (
-                                  <div className="flex flex-col items-center gap-0.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      onClick={(e) => startConnection(e, m.id)}
-                                      className="rounded p-0.5 text-oxblood-deep hover:bg-oxblood/15"
-                                      title="Connect from this member"
-                                    >
-                                      <Link2 className="h-3 w-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
+
+                                  {/* Nested Group Contents — expanded ONLY when this inside group (or one of its members) is selected */}
+                                  {nestedExpanded && (
+                                    <div
+                                      onDragOver={(e) => {
+                                        if (!draggingGroupMember) return;
+                                        if (isAncestorOf(draggingGroupMember.memberId, m.id)) return;
+                                        e.preventDefault();
                                         e.stopPropagation();
-                                        unstackMember(node.id, m.id);
+                                        e.dataTransfer.dropEffect = 'move';
                                       }}
-                                      className="rounded p-0.5 text-ink-faded hover:text-oxblood-deep"
-                                      title="Unstack member"
+                                      onDrop={(e) => {
+                                        if (!draggingGroupMember) return;
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                        const src = draggingGroupMember;
+                                        setDraggingGroupMember(null);
+                                        setGroupMemberDropIdx(null);
+                                        if (src.memberId === m.id || src.groupId === m.id) return;
+                                        if (isAncestorOf(src.memberId, m.id)) return;
+                                        updateActiveBoard((b) => ({
+                                          ...b,
+                                          nodes: b.nodes.map((n) => {
+                                            if (n.id === src.groupId) {
+                                              return {
+                                                ...n,
+                                                memberIds: (n.memberIds ?? []).filter(
+                                                  (x) => x !== src.memberId,
+                                                ),
+                                              };
+                                            }
+                                            if (n.id === m.id) {
+                                              return {
+                                                ...n,
+                                                isGroup: true,
+                                                memberIds: [
+                                                  ...(n.memberIds ?? []).filter((x) => x !== src.memberId),
+                                                  src.memberId,
+                                                ],
+                                              };
+                                            }
+                                            return n;
+                                          }),
+                                        }));
+                                      }}
+                                      style={{
+                                        paddingTop: NESTED_STACK_PAD_TOP,
+                                        paddingBottom: NESTED_STACK_PAD_BOTTOM,
+                                      }}
+                                      className={cn(
+                                        'ml-2 pl-1.5 pr-0.5 border-l-2 border-oxblood/45 bg-parchment/80 rounded-b-sm',
+                                        isNestedDropTarget && 'bg-gold/15 border-gold',
+                                      )}
                                     >
-                                      <Unlink className="h-2.5 w-2.5" />
-                                    </button>
-                                  </div>
-                                )}
-                                {/* End of member row */}
-                              </div>
-                            );
-                          })}
+                                      {subMembers.length === 0 ? (
+                                        <div
+                                          style={{ height: 28 }}
+                                          className="rounded-sm border border-dashed border-ink/30 flex items-center justify-center text-[0.6rem] italic text-ink-faded"
+                                        >
+                                          {sheetEditMode ? 'Drop cards here' : 'Empty group'}
+                                        </div>
+                                      ) : (
+                                        <div className="flex flex-col" style={{ gap: MEMBER_GAP }}>
+                                          {subMembers.map((sub, subIdx) =>
+                                            renderMember(m, sub, subIdx, subMembers, depth + 1),
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            };
+
+                            return members.map((m, idx) => renderMember(node, m, idx, members, 1));
+                          })()}
                         </div>
                       )}
                       {isDropTarget && (
@@ -5027,8 +5265,13 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               const nodeEdges = activeBoard.edges.filter(
                 (e) => e.fromNodeId === selectedNode.id || e.toNodeId === selectedNode.id,
               );
-              const groupOptions = topLevelNodes.filter(
-                (n) => n.isGroup && n.id !== selectedNode.id,
+              const groupOptions = activeBoard.nodes.filter(
+                (n) =>
+                  n.isGroup &&
+                  n.id !== selectedNode.id &&
+                  n.id !== parentMembership?.groupId &&
+                  !isAncestorOf(selectedNode.id, n.id) &&
+                  !cardToDeck.has(n.id),
               );
 
               return (
@@ -5349,45 +5592,43 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                       )}
 
                       {/* Group Stack & Old/Resolved controls */}
+                      <label className="flex items-center gap-2 pt-1 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(selectedNode.isGroup)}
+                          onChange={(e) =>
+                            updateActiveBoard((b) => ({
+                              ...b,
+                              nodes: b.nodes.map((n) =>
+                                n.id === selectedNode.id
+                                  ? {
+                                      ...n,
+                                      isGroup: e.target.checked,
+                                      memberIds: e.target.checked ? n.memberIds ?? [] : [],
+                                    }
+                                  : n,
+                              ),
+                            }))
+                          }
+                          className="h-3.5 w-3.5 accent-oxblood"
+                        />
+                        <span className="text-xs">Group Stack (holds member cards / sub-groups)</span>
+                      </label>
                       {!parentMembership && (
-                        <>
-                          <label className="flex items-center gap-2 pt-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedNode.isGroup)}
-                              onChange={(e) =>
-                                updateActiveBoard((b) => ({
-                                  ...b,
-                                  nodes: b.nodes.map((n) =>
-                                    n.id === selectedNode.id
-                                      ? {
-                                          ...n,
-                                          isGroup: e.target.checked,
-                                          memberIds: e.target.checked ? n.memberIds ?? [] : [],
-                                        }
-                                      : n,
-                                  ),
-                                }))
-                              }
-                              className="h-3.5 w-3.5 accent-oxblood"
-                            />
-                            <span className="text-xs">Group Stack (holds member cards)</span>
-                          </label>
-                          <label className="flex items-center gap-2 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(selectedNode.old)}
-                              onChange={() => toggleNodeOld(selectedNode.id)}
-                              className="h-3.5 w-3.5 accent-royal"
-                            />
-                            <span className="text-xs">
-                              Old / Resolved {selectedNode.isGroup ? 'Group' : 'Card'}
-                            </span>
-                          </label>
-                        </>
+                        <label className="flex items-center gap-2 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedNode.old)}
+                            onChange={() => toggleNodeOld(selectedNode.id)}
+                            className="h-3.5 w-3.5 accent-royal"
+                          />
+                          <span className="text-xs">
+                            Old / Resolved {selectedNode.isGroup ? 'Group' : 'Card'}
+                          </span>
+                        </label>
                       )}
 
-                      {parentMembership ? (
+                      {parentMembership && (
                         <Button
                           type="button"
                           size="sm"
@@ -5397,28 +5638,39 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                         >
                           <Unlink className="h-3 w-3" /> Unstack from Group
                         </Button>
-                      ) : !selectedNode.isGroup && groupOptions.length > 0 ? (
+                      )}
+                      {groupOptions.length > 0 && (
                         <label className="block space-y-0.5">
                           <span className="text-[0.62rem] uppercase text-ink-faded font-display">
-                            Stack into Group
+                            {parentMembership ? 'Move into Another Group' : 'Stack into Group'}
                           </span>
                           <select
                             value=""
                             onChange={(e) => {
                               const gid = e.target.value;
-                              if (!gid) return;
+                              if (!gid || isAncestorOf(selectedNode.id, gid)) return;
                               updateActiveBoard((b) => ({
                                 ...b,
-                                nodes: b.nodes.map((n) =>
-                                  n.id === gid
-                                    ? {
-                                        ...n,
-                                        isGroup: true,
-                                        collapsed: false,
-                                        memberIds: [...(n.memberIds ?? []), selectedNode.id],
-                                      }
-                                    : n,
-                                ),
+                                nodes: b.nodes.map((n) => {
+                                  if (parentMembership && n.id === parentMembership.groupId) {
+                                    return {
+                                      ...n,
+                                      memberIds: (n.memberIds ?? []).filter((m) => m !== selectedNode.id),
+                                    };
+                                  }
+                                  if (n.id === gid) {
+                                    return {
+                                      ...n,
+                                      isGroup: true,
+                                      collapsed: false,
+                                      memberIds: [
+                                        ...(n.memberIds ?? []).filter((m) => m !== selectedNode.id),
+                                        selectedNode.id,
+                                      ],
+                                    };
+                                  }
+                                  return n;
+                                }),
                               }));
                             }}
                             className="h-7 w-full rounded-sm border border-ink/35 bg-parchment px-1.5 text-xs"
@@ -5427,11 +5679,12 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                             {groupOptions.map((g) => (
                               <option key={g.id} value={g.id}>
                                 {resolveNode(g).title}
+                                {memberToGroup.has(g.id) ? ' (nested)' : ''}
                               </option>
                             ))}
                           </select>
                         </label>
-                      ) : null}
+                      )}
 
                       <div className="flex gap-1.5 pt-1">
                         <Button
