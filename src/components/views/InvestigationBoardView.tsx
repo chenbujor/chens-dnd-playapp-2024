@@ -558,13 +558,38 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     [getAncestorGroupIds],
   );
 
-  // Nested (inside) groups expand ONLY when they (or one of their descendants) are selected
+  // Nested (inside) groups expand ONLY when they (or one of their descendants, or an edge to a descendant) are selected
   const isNestedGroupExpanded = useCallback(
     (groupId: string): boolean => {
-      if (!selectedNodeId) return false;
-      return selectedNodeId === groupId || isAncestorOf(groupId, selectedNodeId);
+      if (selectedNodeId && (selectedNodeId === groupId || isAncestorOf(groupId, selectedNodeId))) {
+        return true;
+      }
+      if (selectedEdgeId) {
+        const selEdge = activeBoard.edges.find((e) => e.id === selectedEdgeId);
+        if (
+          selEdge &&
+          ((selEdge.fromNodeId !== groupId && isAncestorOf(groupId, selEdge.fromNodeId)) ||
+            (selEdge.toNodeId !== groupId && isAncestorOf(groupId, selEdge.toNodeId)))
+        ) {
+          return true;
+        }
+      }
+      return false;
     },
-    [selectedNodeId, isAncestorOf],
+    [selectedNodeId, selectedEdgeId, activeBoard.edges, isAncestorOf],
+  );
+
+  // True if nodeId lives inside a nested (2nd-level or deeper) group that is currently NOT expanded
+  const isNodeInsideCollapsedNestedGroup = useCallback(
+    (nodeId: string): boolean => {
+      for (const gid of getAncestorGroupIds(nodeId)) {
+        if (memberToGroup.has(gid) && !isNestedGroupExpanded(gid)) {
+          return true;
+        }
+      }
+      return false;
+    },
+    [getAncestorGroupIds, memberToGroup, isNestedGroupExpanded],
   );
 
   // Recursive rendered height of a member row inside a group (including expanded nested groups)
@@ -2590,9 +2615,24 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         const deckB = getContainingDeckId(e.toNodeId);
         if (deckA && deckA === deckB) return false;
         if (!isActiveInDeck(e.fromNodeId) || !isActiveInDeck(e.toNodeId)) return false;
+        if (
+          isNodeInsideCollapsedNestedGroup(e.fromNodeId) ||
+          isNodeInsideCollapsedNestedGroup(e.toNodeId)
+        ) {
+          return false;
+        }
         return true;
       }),
-    [activeBoard.edges, showOldConnections, showHiddenNodes, isNodeOld, isNodeHidden, getContainingDeckId, isActiveInDeck],
+    [
+      activeBoard.edges,
+      showOldConnections,
+      showHiddenNodes,
+      isNodeOld,
+      isNodeHidden,
+      getContainingDeckId,
+      isActiveInDeck,
+      isNodeInsideCollapsedNestedGroup,
+    ],
   );
   const oldEdgesCount = useMemo(
     () =>

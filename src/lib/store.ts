@@ -765,7 +765,7 @@ interface AppState {
   addSpell: (id: string, s: Omit<SpellEntry, 'id'>) => string;
   removeSpell: (id: string, sid: string) => void;
   updateSpell: (id: string, sid: string, patch: Partial<SpellEntry>) => void;
-  addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo; notes?: string; description?: string; weight?: number; attunable?: boolean; grants?: CharacterFeature['grants'] }) => string;
+  addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; rangeNormal?: number; rangeLong?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo; notes?: string; description?: string; weight?: number; attunable?: boolean; grants?: CharacterFeature['grants'] }) => string;
   removeWeapon: (id: string, wid: string) => void;
   updateWeapon: (id: string, wid: string, patch: { name?: string; notes?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo }) => void;
   fireWeaponAmmo: (id: string, itemId: string, shots?: number) => void;
@@ -2828,7 +2828,23 @@ export const useAppStore = create<AppState>()(
           lib.glossary = mergeById(lib.glossary, SEED_GLOSSARY);
           lib.spells = mergeById(lib.spells, SEED_SPELLS);
           lib.features = mergeById(lib.features, SEED_FEATURES);
-          lib.items = mergeById(lib.items, SEED_ITEMS);
+          lib.items = mergeById(lib.items, SEED_ITEMS).map((it) => {
+            if (!it.weapon || it.weapon.rangeNormal !== undefined) return it;
+            const seed = SEED_ITEMS.find(
+              (s) =>
+                s.id === it.id ||
+                s.name.trim().toLowerCase() === it.name.trim().toLowerCase(),
+            );
+            if (!seed?.weapon?.rangeNormal) return it;
+            return {
+              ...it,
+              weapon: {
+                ...it.weapon,
+                rangeNormal: seed.weapon.rangeNormal,
+                rangeLong: it.weapon.rangeLong ?? seed.weapon.rangeLong,
+              },
+            };
+          });
           lib.species = mergeById(lib.species, SEED_SPECIES);
           lib.backgrounds = mergeById(lib.backgrounds, SEED_BACKGROUNDS);
           lib.basicActions = mergeById(lib.basicActions, SEED_BASIC_ACTIONS);
@@ -2867,7 +2883,23 @@ export const useAppStore = create<AppState>()(
             }
             return b;
           });
-          lib.items = mergeById(lib.items, SEED_ITEMS);
+          lib.items = mergeById(lib.items, SEED_ITEMS).map((it) => {
+            if (!it.weapon || it.weapon.rangeNormal !== undefined) return it;
+            const seed = SEED_ITEMS.find(
+              (s) =>
+                s.id === it.id ||
+                s.name.trim().toLowerCase() === it.name.trim().toLowerCase(),
+            );
+            if (!seed?.weapon?.rangeNormal) return it;
+            return {
+              ...it,
+              weapon: {
+                ...it.weapon,
+                rangeNormal: seed.weapon.rangeNormal,
+                rangeLong: it.weapon.rangeLong ?? seed.weapon.rangeLong,
+              },
+            };
+          });
 
           if (persisted.characters && typeof persisted.characters === 'object') {
             for (const cid of Object.keys(persisted.characters)) {
@@ -2911,8 +2943,23 @@ export const useAppStore = create<AppState>()(
                     grants: mergedGrants.length > 0 ? mergedGrants : cf.grants,
                   };
                 });
+                const upgradedInventory = (ch.inventory ?? []).map((it) => {
+                  if (!it.weapon || it.weapon.rangeNormal !== undefined) return it;
+                  const seed = SEED_ITEMS.find(
+                    (s) => s.name.trim().toLowerCase() === it.name.trim().toLowerCase(),
+                  );
+                  if (!seed?.weapon?.rangeNormal) return it;
+                  return {
+                    ...it,
+                    weapon: {
+                      ...it.weapon,
+                      rangeNormal: seed.weapon.rangeNormal,
+                      rangeLong: it.weapon.rangeLong ?? seed.weapon.rangeLong,
+                    },
+                  };
+                });
                 persisted.characters[cid] = syncCharacterFeatures(
-                  { ...ch, features: upgradedFeatures },
+                  { ...ch, features: upgradedFeatures, inventory: upgradedInventory },
                   lib,
                 );
               }

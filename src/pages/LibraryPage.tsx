@@ -1333,6 +1333,9 @@ const ItemsTab = () => {
                       {i.weapon ? (
                         <span className="text-xs italic text-oxblood-deep ml-2">
                           Weapon · {i.weapon.damageDice} {i.weapon.damageType}
+                          {i.weapon.rangeNormal
+                            ? ` · ${i.weapon.rangeNormal}${i.weapon.rangeLong ? `/${i.weapon.rangeLong}` : ''} ft`
+                            : ''}
                         </span>
                       ) : (
                         <span className="text-xs italic text-ink-faded ml-2">Gear / Item</span>
@@ -1400,6 +1403,40 @@ const ItemsTab = () => {
                             <label className="flex flex-col text-ink-faded">
                               Bonus
                               <Input type="number" value={i.weapon.bonus ?? 0} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, bonus: parseInt(e.target.value || '0', 10) } })} className="mt-0.5 h-8" />
+                            </label>
+                          </div>
+                          <div className="grid gap-2 grid-cols-2 text-xs">
+                            <label className="flex flex-col text-ink-faded">
+                              Normal Range (ft)
+                              <Input
+                                type="number"
+                                min={0}
+                                value={i.weapon.rangeNormal ?? ''}
+                                onChange={(e) => {
+                                  const n = parseInt(e.target.value, 10);
+                                  update('items', i.id, {
+                                    weapon: { ...i.weapon!, rangeNormal: e.target.value === '' || Number.isNaN(n) || n <= 0 ? undefined : n },
+                                  });
+                                }}
+                                placeholder="e.g. 80"
+                                className="mt-0.5 h-8"
+                              />
+                            </label>
+                            <label className="flex flex-col text-ink-faded">
+                              Long Range (ft)
+                              <Input
+                                type="number"
+                                min={0}
+                                value={i.weapon.rangeLong ?? ''}
+                                onChange={(e) => {
+                                  const n = parseInt(e.target.value, 10);
+                                  update('items', i.id, {
+                                    weapon: { ...i.weapon!, rangeLong: e.target.value === '' || Number.isNaN(n) || n <= 0 ? undefined : n },
+                                  });
+                                }}
+                                placeholder="e.g. 320"
+                                className="mt-0.5 h-8"
+                              />
                             </label>
                           </div>
                           <div className="flex flex-wrap items-center gap-3 text-xs">

@@ -1,5 +1,5 @@
 import { ABILITY_KEYS, ABILITY_NAMES } from '@/lib/types';
-import { abilityMod, findDerivedResource, formatMod, formatWeaponDamage, saveBonus, SKILLS, skillBonus, type Derived } from '@/lib/rules';
+import { abilityMod, findDerivedResource, formatMod, formatWeaponDamage, formatWeaponRange, saveBonus, SKILLS, skillBonus, type Derived } from '@/lib/rules';
 import { Pips } from '@/components/Pips';
 import { useAppStore, uid } from '@/lib/store';
 import type { Character, CustomTrackerDef } from '@/lib/types';
@@ -813,6 +813,7 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
                       archeryAdd -
                       d.exhaustionPenalty;
                     const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
+                    const rangeText = formatWeaponRange(w);
                     const mastery = WEAPON_MASTERIES.find((m) => m.id === w.masteryId);
                     const masteryDc = mastery ? 8 + d.pb + abilityMod(d.effectiveAbilities[w.ability]) : null;
                     const buffTags: string[] = [];
@@ -835,6 +836,18 @@ export const DashboardView = ({ character: c, derived: d }: Props) => {
                             <div className="font-display text-sm text-ink">{it.name}</div>
                             <div className="text-[0.65rem] text-ink-faded">
                               {w.ability.toUpperCase()} · {w.damageType}
+                              {rangeText && (
+                                <span
+                                  className="ml-1.5 text-ink font-medium"
+                                  title={
+                                    w.rangeLong
+                                      ? `Normal range: ${w.rangeNormal ?? '?'} ft · Long range: ${w.rangeLong} ft (Disadvantage)`
+                                      : `Range: ${w.rangeNormal} ft`
+                                  }
+                                >
+                                  · {rangeText}
+                                </span>
+                              )}
                               {buffTags.length > 0 && (
                                 <span className="ml-1.5 text-oxblood-deep font-semibold">
                                   ({buffTags.join(' · ')})

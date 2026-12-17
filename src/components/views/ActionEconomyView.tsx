@@ -5,6 +5,7 @@ import {
   abilityMod,
   formatMod,
   formatWeaponDamage,
+  formatWeaponRange,
   evalFormula,
   findDerivedResource,
   SKILLS,
@@ -311,6 +312,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       archeryAdd -
       d.exhaustionPenalty;
     const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
+    const rangeText = formatWeaponRange(w);
     const buffTags: string[] = [];
     if (archeryAdd > 0) buffTags.push(`+${archeryAdd} Archery`);
     if (isHeavy && d.combatBuffs.heavyWeaponMasteryBonus > 0) {
@@ -330,7 +332,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       name: it.name,
       sourceKey: 'weapon',
       source: it.equipped ? 'Weapon (equipped)' : 'Weapon',
-      detail: `Atk ${formatMod(atk)} · ${dmgText} ${w.damageType}`,
+      detail: `Atk ${formatMod(atk)} · ${dmgText} ${w.damageType}${rangeText ? ` · ${rangeText}` : ''}`,
       meta: buffTags.length > 0 ? buffTags.join(' · ') : it.notes,
       resourceSpend: w.resourceCost ? buildResourceSpend(weaponRes, w.resourceCost.amount) : undefined,
       description: it.description,

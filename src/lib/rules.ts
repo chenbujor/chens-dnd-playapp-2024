@@ -38,6 +38,18 @@ export const formatWeaponDamage = (
   return `${w.damageDice}${formatMod(dmg)}`;
 };
 
+export const formatWeaponRange = (
+  w?: { rangeNormal?: number; rangeLong?: number },
+): string | undefined => {
+  if (!w) return undefined;
+  const n = w.rangeNormal && w.rangeNormal > 0 ? w.rangeNormal : undefined;
+  const l = w.rangeLong && w.rangeLong > 0 ? w.rangeLong : undefined;
+  if (n && l) return `${n}/${l} ft`;
+  if (n) return `${n} ft`;
+  if (l) return `—/${l} ft`;
+  return undefined;
+};
+
 // 2024: PB = 2 + floor((level-1)/4)
 export const proficiencyBonus = (level: number) =>
   2 + Math.floor((Math.max(1, Math.min(20, level)) - 1) / 4);

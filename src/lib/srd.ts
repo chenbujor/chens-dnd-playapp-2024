@@ -1346,7 +1346,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 1,
           notes: 'Finesse, Light, Thrown (20/60) · Nick',
           description: 'A balanced simple blade that can be wielded in close quarters or thrown. Mastery: Nick.',
-          weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick' },
+          weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick', rangeNormal: 20, rangeLong: 60 },
         },
         { name: "Thieves' Tools", qty: 1, weight: 1, description: 'Lockpicks, a small file, pliers, and a mirror used to pick locks and disarm traps.' },
         { name: 'Crowbar', qty: 1, weight: 5, description: "Using a Crowbar grants Advantage on Strength checks where the Crowbar's leverage can be applied." },
@@ -1481,7 +1481,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 3,
           notes: 'Thrown (20/60), Versatile (1d8) · Sap',
           description: 'A versatile pole weapon that can be thrust or thrown. Mastery: Sap.',
-          weapon: { ability: 'str', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'sap' },
+          weapon: { ability: 'str', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'sap', rangeNormal: 20, rangeLong: 60 },
         },
         {
           name: 'Light Crossbow',
@@ -1489,7 +1489,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 5,
           notes: 'Ammunition (80/320), Loading, Two-Handed · Slow',
           description: 'A ranged simple crossbow. Mastery: Slow.',
-          weapon: { ability: 'dex', damageDice: '1d8', damageType: 'piercing', proficient: true, masteryId: 'slow' },
+          weapon: { ability: 'dex', damageDice: '1d8', damageType: 'piercing', proficient: true, masteryId: 'slow', rangeNormal: 80, rangeLong: 320 },
         },
         { name: 'Crossbow Bolts', qty: 20, weight: 0.075, description: 'Ammunition for a Light or Heavy Crossbow.' },
         { name: 'Gaming Set', qty: 1, weight: 0.5, useChosenTool: true, toolChoiceCategory: 'gaming', description: 'A gaming set matching your background tool proficiency.' },
@@ -1537,7 +1537,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 2,
           notes: 'Ammunition (80/320), Two-Handed · Vex',
           description: 'A compact simple bow. Mastery: Vex.',
-          weapon: { ability: 'dex', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'vex' },
+          weapon: { ability: 'dex', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'vex', rangeNormal: 80, rangeLong: 320 },
         },
         { name: 'Arrows', qty: 20, weight: 0.05, description: 'Ammunition for a Shortbow or Longbow.' },
         { name: "Cartographer's Tools", qty: 1, weight: 6, description: 'Tools for drafting accurate maps and charting terrain.' },
@@ -1765,7 +1765,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 1,
           notes: 'Finesse, Light, Thrown (20/60) · Nick',
           description: 'A balanced simple blade that can be wielded in close quarters or thrown. Mastery: Nick.',
-          weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick' },
+          weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick', rangeNormal: 20, rangeLong: 60 },
         },
         { name: "Navigator's Tools", qty: 1, weight: 2, description: 'Sextant, compass, and charts used for navigation at sea.' },
         { name: 'Rope', qty: 1, weight: 5, description: '50 feet of sturdy rope.' },
@@ -1853,7 +1853,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 3,
           notes: 'Thrown (20/60), Versatile (1d8) · Sap',
           description: 'A versatile pole weapon that can be thrust or thrown. Mastery: Sap.',
-          weapon: { ability: 'str', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'sap' },
+          weapon: { ability: 'str', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'sap', rangeNormal: 20, rangeLong: 60 },
         },
         {
           name: 'Shortbow',
@@ -1861,7 +1861,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 2,
           notes: 'Ammunition (80/320), Two-Handed · Vex',
           description: 'A compact simple bow. Mastery: Vex.',
-          weapon: { ability: 'dex', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'vex' },
+          weapon: { ability: 'dex', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'vex', rangeNormal: 80, rangeLong: 320 },
         },
         { name: 'Arrows', qty: 20, weight: 0.05, description: 'Ammunition for a Shortbow or Longbow.' },
         { name: 'Gaming Set', qty: 1, weight: 0.5, useChosenTool: true, toolChoiceCategory: 'gaming', description: 'A gaming set matching your background tool proficiency.' },
@@ -1907,7 +1907,7 @@ export const SEED_BACKGROUNDS: BackgroundEntry[] = [
           weight: 1,
           notes: 'Finesse, Light, Thrown (20/60) · Nick',
           description: 'A balanced simple blade that can be wielded in close quarters or thrown. Mastery: Nick.',
-          weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick' },
+          weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick', rangeNormal: 20, rangeLong: 60 },
         },
         { name: "Thieves' Tools", qty: 1, weight: 1, description: 'Lockpicks, a small file, pliers, and a mirror used to pick locks and disarm traps.' },
         { name: 'Gaming Set', qty: 1, weight: 0.5, useChosenTool: true, toolChoiceCategory: 'gaming', description: 'A gaming set of your choice (e.g. Dice Set, Playing Card Set, Dragonchess Set, or Three-Dragon Ante Set).' },
@@ -1958,7 +1958,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     id: 'item-dagger', name: 'Dagger', qty: 1, weight: 1, equipped: false,
     notes: 'Finesse, Light, Thrown (20/60) · Nick',
     description: 'A balanced simple blade that can be wielded in close quarters or thrown. Mastery: Nick.',
-    weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick' },
+    weapon: { ability: 'dex', damageDice: '1d4', damageType: 'piercing', proficient: true, masteryId: 'nick', rangeNormal: 20, rangeLong: 60 },
   },
   {
     id: 'item-greatsword', name: 'Greatsword', qty: 1, weight: 6, equipped: false,
@@ -1996,6 +1996,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A tall martial bow with long range. Mastery: Slow.',
     weapon: {
       ability: 'dex', damageDice: '1d8', damageType: 'piercing', proficient: true, masteryId: 'slow',
+      rangeNormal: 150, rangeLong: 600,
       ammo: { mode: 'quiver', ammoType: 'Arrows', reserve: 20, recoverable: true, spentSinceRecover: 0 },
     },
   },
@@ -2005,6 +2006,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A compact simple bow. Mastery: Vex.',
     weapon: {
       ability: 'dex', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'vex',
+      rangeNormal: 80, rangeLong: 320,
       ammo: { mode: 'quiver', ammoType: 'Arrows', reserve: 20, recoverable: true, spentSinceRecover: 0 },
     },
   },
@@ -2012,7 +2014,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     id: 'item-spear', name: 'Spear', qty: 1, weight: 3, equipped: false,
     notes: 'Thrown (20/60), Versatile (1d8) · Sap',
     description: 'A versatile pole weapon that can be thrust or thrown. Mastery: Sap.',
-    weapon: { ability: 'str', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'sap' },
+    weapon: { ability: 'str', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'sap', rangeNormal: 20, rangeLong: 60 },
   },
   {
     id: 'item-light-crossbow', name: 'Light Crossbow', qty: 1, weight: 5, equipped: false,
@@ -2020,6 +2022,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A ranged simple crossbow. Mastery: Slow.',
     weapon: {
       ability: 'dex', damageDice: '1d8', damageType: 'piercing', proficient: true, masteryId: 'slow',
+      rangeNormal: 80, rangeLong: 320,
       ammo: { mode: 'loading', ammoType: 'Bolts', reserve: 19, capacity: 1, loaded: 1, reloadCost: 'free', recoverable: true, spentSinceRecover: 0 },
     },
   },
@@ -2029,6 +2032,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A powerful martial crossbow that drives bolts with heavy impact. Mastery: Push.',
     weapon: {
       ability: 'dex', damageDice: '1d10', damageType: 'piercing', proficient: true, masteryId: 'push',
+      rangeNormal: 100, rangeLong: 400,
       ammo: { mode: 'loading', ammoType: 'Bolts', reserve: 19, capacity: 1, loaded: 1, reloadCost: 'free', recoverable: true, spentSinceRecover: 0 },
     },
   },
@@ -2038,6 +2042,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A compact one-handed martial crossbow. Mastery: Vex.',
     weapon: {
       ability: 'dex', damageDice: '1d6', damageType: 'piercing', proficient: true, masteryId: 'vex',
+      rangeNormal: 30, rangeLong: 120,
       ammo: { mode: 'loading', ammoType: 'Bolts', reserve: 19, capacity: 1, loaded: 1, reloadCost: 'free', recoverable: true, spentSinceRecover: 0 },
     },
   },
@@ -2047,6 +2052,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A clip-fed repeating crossbow holding 6 bolts in a top-mounted magazine. Reload as a Bonus Action.',
     weapon: {
       ability: 'dex', damageDice: '1d8', damageType: 'piercing', proficient: true, masteryId: 'vex',
+      rangeNormal: 80, rangeLong: 320,
       ammo: { mode: 'magazine', ammoType: 'Bolts', reserve: 18, capacity: 6, loaded: 6, reloadCost: 'bonus', recoverable: true, spentSinceRecover: 0 },
     },
   },
@@ -2056,6 +2062,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A 2024 martial black-powder firearm. Mastery: Vex.',
     weapon: {
       ability: 'dex', damageDice: '1d10', damageType: 'piercing', proficient: true, masteryId: 'vex',
+      rangeNormal: 30, rangeLong: 90,
       ammo: { mode: 'loading', ammoType: 'Bullets', reserve: 19, capacity: 1, loaded: 1, reloadCost: 'free', recoverable: false },
     },
   },
@@ -2065,6 +2072,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A 2024 two-handed martial firearm. Mastery: Slow.',
     weapon: {
       ability: 'dex', damageDice: '1d12', damageType: 'piercing', proficient: true, masteryId: 'slow',
+      rangeNormal: 40, rangeLong: 120,
       ammo: { mode: 'loading', ammoType: 'Bullets', reserve: 19, capacity: 1, loaded: 1, reloadCost: 'free', recoverable: false },
     },
   },
@@ -2074,6 +2082,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A 6-shot cylinder-fed firearm. Reloading the cylinder takes 1 Attack or a Bonus Action.',
     weapon: {
       ability: 'dex', damageDice: '2d6', damageType: 'piercing', proficient: true, masteryId: 'vex',
+      rangeNormal: 40, rangeLong: 120,
       ammo: { mode: 'magazine', ammoType: 'Bullets', reserve: 18, capacity: 6, loaded: 6, reloadCost: 'bonus', recoverable: false },
     },
   },
@@ -2083,6 +2092,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A magazine-fed precision rifle holding 10 rounds. Reloading a fresh magazine takes an Action or Bonus Action.',
     weapon: {
       ability: 'dex', damageDice: '2d8', damageType: 'piercing', proficient: true, masteryId: 'slow',
+      rangeNormal: 80, rangeLong: 240,
       ammo: { mode: 'magazine', ammoType: 'Bullets', reserve: 20, capacity: 10, loaded: 10, reloadCost: 'action', recoverable: false },
     },
   },
@@ -2092,6 +2102,7 @@ export const SEED_ITEMS: InventoryItem[] = [
     description: 'A simple leather strap for hurling bullets or stones. Mastery: Slow.',
     weapon: {
       ability: 'dex', damageDice: '1d4', damageType: 'bludgeoning', proficient: true, masteryId: 'slow',
+      rangeNormal: 30, rangeLong: 120,
       ammo: { mode: 'quiver', ammoType: 'Sling Bullets', reserve: 20, recoverable: true, spentSinceRecover: 0 },
     },
   },

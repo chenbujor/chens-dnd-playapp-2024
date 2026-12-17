@@ -211,6 +211,8 @@ export const SheetCreatorDialog = ({
     damageDice: string;
     damageType: string;
     bonus: number;
+    rangeNormal: string;
+    rangeLong: string;
     masteryId: string;
     proficient: boolean;
     addAbilityToDamage: boolean;
@@ -226,6 +228,8 @@ export const SheetCreatorDialog = ({
     damageDice: '1d8',
     damageType: 'slashing',
     bonus: 0,
+    rangeNormal: '',
+    rangeLong: '',
     masteryId: '',
     proficient: true,
     addAbilityToDamage: true,
@@ -445,12 +449,18 @@ export const SheetCreatorDialog = ({
       const name = weaponForm.name.trim();
       if (!name) return toast.error('Please enter a weapon name');
       const weightNum = weaponForm.weight.trim() ? parseFloat(weaponForm.weight) : undefined;
+      const rangeNormalNum = weaponForm.rangeNormal.trim() ? parseInt(weaponForm.rangeNormal, 10) : undefined;
+      const rangeLongNum = weaponForm.rangeLong.trim() ? parseInt(weaponForm.rangeLong, 10) : undefined;
+      const rangeNormal = rangeNormalNum && rangeNormalNum > 0 ? rangeNormalNum : undefined;
+      const rangeLong = rangeLongNum && rangeLongNum > 0 ? rangeLongNum : undefined;
       addWeapon(characterId, {
         name,
         ability: weaponForm.ability,
         damageDice: weaponForm.damageDice.trim() || '1d6',
         damageType: weaponForm.damageType.trim() || 'slashing',
         bonus: weaponForm.bonus || undefined,
+        rangeNormal,
+        rangeLong,
         masteryId: weaponForm.masteryId || undefined,
         proficient: weaponForm.proficient,
         addAbilityToDamage: weaponForm.addAbilityToDamage ? undefined : false,
@@ -475,6 +485,8 @@ export const SheetCreatorDialog = ({
             damageDice: weaponForm.damageDice.trim() || '1d6',
             damageType: weaponForm.damageType.trim() || 'slashing',
             bonus: weaponForm.bonus || undefined,
+            rangeNormal,
+            rangeLong,
             masteryId: weaponForm.masteryId || undefined,
             proficient: weaponForm.proficient,
             addAbilityToDamage: weaponForm.addAbilityToDamage ? undefined : false,
@@ -956,6 +968,31 @@ export const SheetCreatorDialog = ({
                         <option key={m.id} value={m.id}>{m.name}</option>
                       ))}
                     </select>
+                  </label>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="text-xs text-ink-faded">
+                    Normal Range (ft)
+                    <Input
+                      type="number"
+                      min={0}
+                      value={weaponForm.rangeNormal}
+                      onChange={(e) => setWeaponForm({ ...weaponForm, rangeNormal: e.target.value })}
+                      placeholder="e.g. 80 (empty = melee)"
+                      className="mt-0.5 h-8 bg-parchment-light"
+                    />
+                  </label>
+                  <label className="text-xs text-ink-faded">
+                    Long Range (ft)
+                    <Input
+                      type="number"
+                      min={0}
+                      value={weaponForm.rangeLong}
+                      onChange={(e) => setWeaponForm({ ...weaponForm, rangeLong: e.target.value })}
+                      placeholder="e.g. 320 (disadvantage)"
+                      className="mt-0.5 h-8 bg-parchment-light"
+                    />
                   </label>
                 </div>
 

@@ -246,6 +246,10 @@ export interface WeaponStats {
   addAbilityToDamage?: boolean;
   masteryId?: string; // ref to WeaponMastery
   bonus?: number; // magic +1 etc.
+  /** Normal weapon range in feet (e.g. 80 for Shortbow, 20 for thrown Dagger) */
+  rangeNormal?: number;
+  /** Long weapon range in feet (attacks beyond normal up to long have Disadvantage; e.g. 320 for Shortbow) */
+  rangeLong?: number;
   /** Optional unique/special resource cost consumed when using this weapon attack */
   resourceCost?: ResourceCost;
   /** Optional ammunition & reload tracker (quiver, single-shot loading, or magazine-fed) */

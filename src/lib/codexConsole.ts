@@ -152,7 +152,7 @@ const KEYS_CLASS = new Set([
 const KEYS_SUBCLASS = new Set(['id', 'name', 'description', 'caster', 'sourcePack', 'features']);
 const KEYS_WEAPON = new Set([
   'id', 'name', 'ability', 'damageDice', 'damageType', 'proficient',
-  'addAbilityToDamage', 'masteryId', 'bonus', 'resourceCost', 'ammo',
+  'addAbilityToDamage', 'masteryId', 'bonus', 'rangeNormal', 'rangeLong', 'resourceCost', 'ammo',
   'notes', 'description', 'weight', 'equipped', 'attunable', 'attuned', 'grants', 'sourcePack',
 ]);
 const KEYS_ITEM = new Set([
@@ -2032,6 +2032,8 @@ export function executeCodexPlan(
           addAbilityToDamage: data.addAbilityToDamage === false ? false : undefined,
           masteryId: data.masteryId as string | undefined,
           bonus: data.bonus !== undefined ? Number(data.bonus) : undefined,
+          rangeNormal: data.rangeNormal !== undefined && Number(data.rangeNormal) > 0 ? Number(data.rangeNormal) : undefined,
+          rangeLong: data.rangeLong !== undefined && Number(data.rangeLong) > 0 ? Number(data.rangeLong) : undefined,
           resourceCost: rc,
           ammo,
           notes: data.notes as string | undefined,
@@ -2060,6 +2062,8 @@ export function executeCodexPlan(
             addAbilityToDamage: data.addAbilityToDamage === false ? false : undefined,
             masteryId: data.masteryId as string | undefined,
             bonus: data.bonus !== undefined ? Number(data.bonus) : undefined,
+            rangeNormal: data.rangeNormal !== undefined && Number(data.rangeNormal) > 0 ? Number(data.rangeNormal) : undefined,
+            rangeLong: data.rangeLong !== undefined && Number(data.rangeLong) > 0 ? Number(data.rangeLong) : undefined,
             resourceCost: rc,
             ammo: ammo ? { ...ammo, ammoItemId: undefined } : undefined,
           },
@@ -2925,7 +2929,7 @@ export function buildCodexLlmPrompt(
     '- { "op": "add_subclass", "classId"?: string, "className"?: string|"current", "assignToCurrent"?: boolean, "data": { name, description?, caster?, features?: Feature[] } }',
     '- { "op": "add_feature", "target": "library"|"character"|"both"|"class", "className"?: string|"current", "subclassName"?: string, "data": Feature }',
     '- { "op": "patch_feature", "target"?: "character"|"class"|"library", "className"?: string|"current", "subclassName"?: string, "featureName"?: string, "featureId"?: string, "data": Partial<Feature> }',
-    '- { "op": "add_weapon", "target": "library"|"character"|"both", "data": { name, ability: "str"|"dex"|..., damageDice, damageType, proficient?, addAbilityToDamage?: boolean (default true; set false to omit ability mod from damage), masteryId?: "cleave"|"graze"|"nick"|"push"|"sap"|"slow"|"topple"|"vex", bonus?, weight?, equipped?, attunable?, attuned?, notes?, description?, ammo?: WeaponAmmo, resourceCost?: ResourceCost, grants?: Grant[] } }',
+    '- { "op": "add_weapon", "target": "library"|"character"|"both", "data": { name, ability: "str"|"dex"|..., damageDice, damageType, proficient?, addAbilityToDamage?: boolean (default true; set false to omit ability mod from damage), masteryId?: "cleave"|"graze"|"nick"|"push"|"sap"|"slow"|"topple"|"vex", bonus?, rangeNormal?: number (ft, e.g. 80), rangeLong?: number (ft, e.g. 320), weight?, equipped?, attunable?, attuned?, notes?, description?, ammo?: WeaponAmmo, resourceCost?: ResourceCost, grants?: Grant[] } }',
     '- { "op": "add_item", "target": "library"|"character"|"both", "data": { name, qty?, weight?, description?, notes?, attunable?, attuned?, equipped?, usesFormula?, reset?, rechargeFormula?, grants?: Grant[] } }',
     '- { "op": "add_spell", "target": "library"|"character"|"both", "data": { name, level: 0..9, school, castingTime, range, components, duration, concentration?, ritual?, description, higherLevels?, alwaysPrepared?, spellLists?: string[], freeUses?: GrantUses, resourceCost?: ResourceCost } }',
     '- { "op": "add_action", "target": "library"|"character"|"both", "data": InlineAction }',

@@ -6,6 +6,7 @@ import {
   findDerivedResource,
   formatMod,
   formatWeaponDamage,
+  formatWeaponRange,
   saveBonus,
   SKILLS,
   skillBonus,
@@ -713,6 +714,7 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
                 archeryAdd -
                 d.exhaustionPenalty;
               const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
+              const rangeText = formatWeaponRange(w);
               const mastery = WEAPON_MASTERIES.find((m) => m.id === w.masteryId);
               const masteryDc = mastery ? 8 + d.pb + abilityMod(d.effectiveAbilities[w.ability]) : null;
               const buffTags: string[] = [];
@@ -729,6 +731,18 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
                       <div className="font-display text-sm text-ink">{it.name}</div>
                       <div className="text-[0.65rem] text-ink-faded">
                         {w.ability.toUpperCase()} · {w.damageType}
+                        {rangeText && (
+                          <span
+                            className="ml-1.5 text-ink font-medium"
+                            title={
+                              w.rangeLong
+                                ? `Normal range: ${w.rangeNormal ?? '?'} ft · Long range: ${w.rangeLong} ft (Disadvantage)`
+                                : `Range: ${w.rangeNormal} ft`
+                            }
+                          >
+                            · {rangeText}
+                          </span>
+                        )}
                         {buffTags.length > 0 && (
                           <span className="ml-1.5 text-oxblood-deep font-semibold">({buffTags.join(' · ')})</span>
                         )}

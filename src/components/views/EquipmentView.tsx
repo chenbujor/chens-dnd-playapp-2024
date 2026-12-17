@@ -24,7 +24,7 @@ import {
 import { cn } from '@/lib/utils';
 import { useSectionOrder } from '@/lib/useSectionOrder';
 import type { Derived } from '@/lib/rules';
-import { abilityMod, findDerivedResource, formatMod, formatWeaponDamage, evalFormula, SKILLS } from '@/lib/rules';
+import { abilityMod, findDerivedResource, formatMod, formatWeaponDamage, formatWeaponRange, evalFormula, SKILLS } from '@/lib/rules';
 import { LockableSmartTextarea } from '@/components/LockableTextarea';
 import { KeywordText } from '@/components/KeywordText';
 import { Pips } from '@/components/Pips';
@@ -451,6 +451,7 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                       archeryAdd -
                       d.exhaustionPenalty;
                     const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
+                    const rangeText = formatWeaponRange(w);
                     const mastery = WEAPON_MASTERIES.find((m) => m.id === w.masteryId);
                     const weaponRes = findDerivedResource(d.specialResources, w.resourceCost);
                     const resCost = Math.max(1, w.resourceCost?.amount ?? 1);
@@ -497,6 +498,18 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                             {mastery && (
                               <span className="rounded-sm bg-gold/20 border border-gold/40 px-1 py-0.2 text-[0.58rem] font-display text-ink">
                                 {mastery.name}
+                              </span>
+                            )}
+                            {rangeText && (
+                              <span
+                                className="rounded-sm bg-royal/10 border border-royal/30 px-1 py-0.2 text-[0.58rem] font-display text-royal"
+                                title={
+                                  w.rangeLong
+                                    ? `Normal range: ${w.rangeNormal ?? '?'} ft · Long range: ${w.rangeLong} ft (Disadvantage)`
+                                    : `Range: ${w.rangeNormal} ft`
+                                }
+                              >
+                                {rangeText}
                               </span>
                             )}
                             {isCollapsed && ammoSummary && (
@@ -642,6 +655,40 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                                     const n = parseInt(e.target.value, 10);
                                     updateInventory(c.id, it.id, { weapon: { ...w, bonus: Number.isNaN(n) ? 0 : n } });
                                   }}
+                                  className="mt-0.5 h-7 text-xs bg-parchment-light"
+                                />
+                              </label>
+                            </div>
+                            <div className="grid gap-1.5 grid-cols-2 text-xs">
+                              <label className="text-ink-faded">
+                                Normal Range (ft)
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={w.rangeNormal ?? ''}
+                                  onChange={(e) => {
+                                    const n = parseInt(e.target.value, 10);
+                                    updateInventory(c.id, it.id, {
+                                      weapon: { ...w, rangeNormal: e.target.value === '' || Number.isNaN(n) || n <= 0 ? undefined : n },
+                                    });
+                                  }}
+                                  placeholder="e.g. 80 (empty = melee)"
+                                  className="mt-0.5 h-7 text-xs bg-parchment-light"
+                                />
+                              </label>
+                              <label className="text-ink-faded">
+                                Long Range (ft)
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  value={w.rangeLong ?? ''}
+                                  onChange={(e) => {
+                                    const n = parseInt(e.target.value, 10);
+                                    updateInventory(c.id, it.id, {
+                                      weapon: { ...w, rangeLong: e.target.value === '' || Number.isNaN(n) || n <= 0 ? undefined : n },
+                                    });
+                                  }}
+                                  placeholder="e.g. 320 (disadvantage)"
                                   className="mt-0.5 h-7 text-xs bg-parchment-light"
                                 />
                               </label>
