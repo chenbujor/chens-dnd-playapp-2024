@@ -77,6 +77,37 @@ const CharacterPage = () => {
   useEffect(() => {
     setViewState(readSavedView(id));
   }, [id]);
+
+  // Dedicated desktop app shortcut: Ctrl+Tab / Ctrl+Shift+Tab cycles character sheet tabs
+  useEffect(() => {
+    const isDesktopApp =
+      typeof navigator !== 'undefined' &&
+      (/Electron/i.test(navigator.userAgent) ||
+        '__TAURI_INTERNALS__' in window ||
+        window.location.protocol === 'file:');
+    if (!isDesktopApp) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        const delta = e.shiftKey ? -1 : 1;
+        setViewState((cur) => {
+          const idx = VALID_VIEWS.indexOf(cur);
+          const next = VALID_VIEWS[(idx + delta + VALID_VIEWS.length) % VALID_VIEWS.length];
+          if (id) {
+            try {
+              localStorage.setItem(`codex-char-view-${id}`, next);
+            } catch {
+              // ignore storage errors
+            }
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [id]);
   const [editOpen, setEditOpen] = useState(false);
   const [classDialogOpen, setClassDialogOpen] = useState(false);
   const [classDialogMode, setClassDialogMode] = useState<'browse' | 'create'>('browse');

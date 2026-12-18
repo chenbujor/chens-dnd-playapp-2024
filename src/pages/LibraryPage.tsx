@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { createContext, useContext, useState, useMemo, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useMemo, useCallback } from 'react';
 
 function usePersistedSet(storageKey: string): [Set<string>, (next: Set<string> | ((prev: Set<string>) => Set<string>)) => void] {
   const [setState, setSetState] = useState<Set<string>>(() => {
@@ -163,6 +163,29 @@ const useLibrarySource = () => useContext(LibrarySourceContext);
 
 const LibraryPage = () => {
   const [tab, setTab] = useState<TabKey>('classes');
+
+  // Dedicated desktop app shortcut: Ctrl+Tab / Ctrl+Shift+Tab cycles Codex Library tabs
+  useEffect(() => {
+    const isDesktopApp =
+      typeof navigator !== 'undefined' &&
+      (/Electron/i.test(navigator.userAgent) ||
+        '__TAURI_INTERNALS__' in window ||
+        window.location.protocol === 'file:');
+    if (!isDesktopApp) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.altKey && !e.metaKey && e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        const delta = e.shiftKey ? -1 : 1;
+        setTab((cur) => {
+          const idx = TABS.findIndex((t) => t.key === cur);
+          return TABS[(idx + delta + TABS.length) % TABS.length].key;
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
   const [transferOpen, setTransferOpen] = useState(false);
   const [consoleOpen, setConsoleOpen] = useState(false);
   const library = useAppStore((s) => s.library);

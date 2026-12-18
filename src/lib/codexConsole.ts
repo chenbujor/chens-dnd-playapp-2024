@@ -16,6 +16,7 @@ import type {
   InvestigationBoard,
   InvestigationBoardEdge,
   InvestigationBoardNode,
+  InvestigationBoardZone,
   InvestigationEdgeColor,
   Library,
   NoteOrgItemEntry,
@@ -101,6 +102,7 @@ const ALLOWED_OPS = new Set([
   'add_board',
   'add_board_node',
   'add_board_edge',
+  'add_board_zone',
   'add_custom_tracker',
   'create_character',
   'link_from_library',
@@ -110,10 +112,13 @@ const ALLOWED_OPS = new Set([
 
 const KEYS_BOARD = new Set(['id', 'name', 'setActive']);
 const KEYS_BOARD_NODE = new Set([
-  'id', 'kind', 'name', 'title', 'subtitle', 'notes', 'x', 'y', 'isGroup', 'groupName', 'isDeck', 'deckName', 'color', 'hidden', 'old',
+  'id', 'kind', 'name', 'title', 'subtitle', 'notes', 'x', 'y', 'isGroup', 'groupName', 'isDeck', 'deckName', 'isPin', 'color', 'hidden', 'old',
 ]);
 const KEYS_BOARD_EDGE = new Set([
   'id', 'from', 'to', 'label', 'color', 'style', 'arrow', 'old', 'hidden', 'attachments',
+]);
+const KEYS_BOARD_ZONE = new Set([
+  'id', 'title', 'name', 'subtitle', 'notes', 'orgName', 'x', 'y', 'width', 'height', 'color', 'old', 'hidden',
 ]);
 
 const KEYS_CUSTOM_TRACKER = new Set([
@@ -1516,6 +1521,26 @@ export function parseAndValidateCodexInput(
       return;
     }
 
+    if (op === 'add_board_zone') {
+      checkAllowedKeys(item, new Set(['op', 'boardName', 'data']), `op[${idx}]`, idx, issues);
+      if (!isPlainObject(data)) {
+        issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1} (add_board_zone) requires "data"` });
+        return;
+      }
+      checkAllowedKeys(data, KEYS_BOARD_ZONE, `op[${idx}].data`, idx, issues);
+      const zTitle = String(data.title ?? data.name ?? '').trim();
+      if (!zTitle) {
+        issues.push({ severity: 'error', opIndex: idx, message: `op[${idx}].data.title (or name) is required` });
+      }
+      ops.push({
+        index: idx,
+        op,
+        summary: `Add Spatial Zone "${zTitle}" on Board${item.boardName ? ` "${String(item.boardName)}"` : ''}`,
+        raw: item,
+      });
+      return;
+    }
+
     if (op === 'add_custom_tracker') {
       checkAllowedKeys(item, new Set(['op', 'target', 'classId', 'className', 'data']), `op[${idx}]`, idx, issues);
       if (!isPlainObject(data)) {
@@ -2370,7 +2395,7 @@ export function executeCodexPlan(
       continue;
     }
 
-    if ((op === 'add_board' || op === 'add_board_node' || op === 'add_board_edge') && activeCharId) {
+    if ((op === 'add_board' || op === 'add_board_node' || op === 'add_board_edge' || op === 'add_board_zone') && activeCharId) {
       const ch = useAppStore.getState().characters[activeCharId];
       if (!ch) continue;
       const nd = ch.notesData ?? {};
@@ -2378,7 +2403,12 @@ export function executeCodexPlan(
       const orgList = [...(nd.orgsAndStuff ?? [])];
       const boardsList: InvestigationBoard[] =
         (nd.boards ?? []).length > 0
-          ? nd.boards!.map((b) => ({ ...b, nodes: [...b.nodes], edges: [...b.edges] }))
+          ? nd.boards!.map((b) => ({
+              ...b,
+              nodes: [...b.nodes],
+              edges: [...b.edges],
+              zones: b.zones ? [...b.zones] : [],
+            }))
           : [
               {
                 id: 'board-default',
@@ -2484,6 +2514,7 @@ export function executeCodexPlan(
           deckCardIds: data.isDeck ? [] : undefined,
           deckActiveIndex: data.isDeck ? 0 : undefined,
           deckOffsets: data.isDeck ? {} : undefined,
+          isPin: Boolean(data.isPin) || undefined,
           hidden: Boolean(data.hidden) || undefined,
           old: Boolean(data.old) || undefined,
           color: typeof data.color === 'string' ? (data.color as InvestigationEdgeColor) : undefined,
@@ -2536,13 +2567,19 @@ export function executeCodexPlan(
         const board = getOrCreateBoard(typeof item.boardName === 'string' ? item.boardName : undefined);
         const fromQ = String(data.from ?? '').trim().toLowerCase();
         const toQ = String(data.to ?? '').trim().toLowerCase();
-        const fromNode = board.nodes.find((n) => resolveNodeTitle(n).toLowerCase() === fromQ);
-        const toNode = board.nodes.find((n) => resolveNodeTitle(n).toLowerCase() === toQ);
-        if (fromNode && toNode && fromNode.id !== toNode.id) {
+        const findEndpointId = (q: string): string | undefined => {
+          const n = board.nodes.find((x) => resolveNodeTitle(x).toLowerCase() === q);
+          if (n) return n.id;
+          const z = (board.zones ?? []).find((x) => x.title.trim().toLowerCase() === q);
+          return z?.id;
+        };
+        const fromId = findEndpointId(fromQ);
+        const toId = findEndpointId(toQ);
+        if (fromId && toId && fromId !== toId) {
           const edge: InvestigationBoardEdge = {
             id: (typeof data.id === 'string' && data.id) || `edge-${uid()}`,
-            fromNodeId: fromNode.id,
-            toNodeId: toNode.id,
+            fromNodeId: fromId,
+            toNodeId: toId,
             label: typeof data.label === 'string' ? data.label : undefined,
             color:
               data.color === 'oxblood' ||
@@ -2587,6 +2624,46 @@ export function executeCodexPlan(
             },
           });
         }
+        executed.push(planned.summary);
+        continue;
+      }
+
+      if (op === 'add_board_zone') {
+        const board = getOrCreateBoard(typeof item.boardName === 'string' ? item.boardName : undefined);
+        const zTitle = String(data.title ?? data.name ?? 'Zone').trim();
+        const orgMatch =
+          typeof data.orgName === 'string' && data.orgName.trim()
+            ? orgList.find((o) => o.name.toLowerCase() === String(data.orgName).trim().toLowerCase())
+            : undefined;
+        const zone: InvestigationBoardZone = {
+          id: (typeof data.id === 'string' && data.id) || `zone-${uid()}`,
+          title: orgMatch?.name ?? zTitle,
+          subtitle: typeof data.subtitle === 'string' ? data.subtitle : undefined,
+          notes: typeof data.notes === 'string' ? data.notes : orgMatch?.details,
+          refOrgId: orgMatch?.id,
+          x: typeof data.x === 'number' ? data.x : 40 + (board.zones?.length ?? 0) * 60,
+          y: typeof data.y === 'number' ? data.y : 40 + (board.zones?.length ?? 0) * 60,
+          width: typeof data.width === 'number' && data.width >= 240 ? data.width : 480,
+          height: typeof data.height === 'number' && data.height >= 160 ? data.height : 340,
+          color:
+            data.color === 'oxblood' ||
+            data.color === 'royal' ||
+            data.color === 'forest' ||
+            data.color === 'gold' ||
+            data.color === 'ink'
+              ? data.color
+              : 'forest',
+          old: Boolean(data.old) || undefined,
+          hidden: Boolean(data.hidden) || undefined,
+        };
+        board.zones = [...(board.zones ?? []), zone];
+        store.updateCharacter(activeCharId, {
+          notesData: {
+            ...nd,
+            boards: boardsList,
+            activeBoardId: board.id,
+          },
+        });
         executed.push(planned.summary);
         continue;
       }
@@ -2941,8 +3018,9 @@ export function buildCodexLlmPrompt(
     '- { "op": "add_note_org", "data": { name, kind: "organization"|"place"|"item"|"quest"|"other", details? } }',
     '- { "op": "append_notes", "text": string }',
     '- { "op": "add_board", "data": { name: string, setActive?: boolean } } (creates or reuses an Investigation Board in Notes)',
-    '- { "op": "add_board_node", "boardName"?: string, "data": { kind: "person"|"org"|"custom", name: string, subtitle?: string, notes?: string, x?: number, y?: number, isGroup?: boolean, groupName?: string, isDeck?: boolean, deckName?: string, hidden?: boolean, old?: boolean } } (pins a synced person/org or board-only clue card; pass groupName to stack inside a group — including nested groups via isGroup:true + groupName — or isDeck/deckName to bundle into a scrollable Card Deck)',
+    '- { "op": "add_board_node", "boardName"?: string, "data": { kind: "person"|"org"|"custom", name: string, subtitle?: string, notes?: string, x?: number, y?: number, isGroup?: boolean, groupName?: string, isDeck?: boolean, deckName?: string, isPin?: boolean, color?: "oxblood"|"royal"|"forest"|"gold"|"ink", hidden?: boolean, old?: boolean } } (pins a synced person/org, board-only clue card, or compact cork pin via isPin:true; pass groupName to stack inside a group — including nested groups via isGroup:true + groupName — or isDeck/deckName to bundle into a scrollable Card Deck)',
     '- { "op": "add_board_edge", "boardName"?: string, "data": { from: string, to: string, label?: string, color?: "oxblood"|"royal"|"forest"|"gold"|"ink", style?: "solid"|"dashed", arrow?: "none"|"to"|"both", old?: boolean, hidden?: boolean, attachments?: [{ kind: "person"|"org"|"node", name: string }] } } (connects two board cards or stacked members by name, optionally attaching items/articles directly to the string)',
+    '- { "op": "add_board_zone", "boardName"?: string, "data": { title: string, subtitle?: string, notes?: string, orgName?: string, x?: number, y?: number, width?: number, height?: number, color?: "oxblood"|"royal"|"forest"|"gold"|"ink", old?: boolean, hidden?: boolean } } (adds a spatial backdrop zone/region beneath cards & groups, e.g. a City, District, or Tavern)',
     '- { "op": "add_custom_tracker", "target": "character"|"class", "className"?: string|"current", "data": CustomTrackerDef }',
     '- { "op": "create_character", "data": { name, level?: 0..20, enabledSources?: string[] (priority order, e.g. ["2014 5e", "2024 SRD"] or ["Homebrew", "2024 SRD"]), className?: string|{name,sourcePack?}, subclassName?, speciesName?, backgroundName?, alignment?, abilities?, hpCurrent?, hpTemp?, hpMaxOverride?, ac?, speed?, skills?, proficientSaves?, proficiencies?, currency?, defenses?, bonuses?, notes? } } (creates a new character AND makes it the active target for all subsequent operations in this JSON array!)',
     '- { "op": "link_from_library", "data": { className?, subclassName?, speciesName?, backgroundName?, spells?: (string|{name,sourcePack?})[], weapons?: (string|{name,sourcePack?})[], items?: (string|{name,sourcePack?,qty?})[], features?: (string|{name,sourcePack?})[], creatures?: (string|{name,sourcePack?,mode?:"companion"|"wildshape"})[] } } (links existing Library entries by name in priority order of the character\'s enabledSources — zero duplicates!)',

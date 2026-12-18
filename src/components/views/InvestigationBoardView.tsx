@@ -5,6 +5,7 @@ import type {
   InvestigationBoard,
   InvestigationBoardEdge,
   InvestigationBoardNode,
+  InvestigationBoardZone,
   InvestigationEdgeAttachment,
   InvestigationEdgeColor,
   NoteImageEntry,
@@ -35,6 +36,7 @@ import {
   Link2,
   Map as MapIcon,
   Maximize2,
+  Minimize2,
   MousePointer,
   Paperclip,
   PenTool,
@@ -156,6 +158,47 @@ const EDGE_COLORS: Record<
   },
 };
 
+const ZONE_COLORS: Record<
+  InvestigationEdgeColor,
+  { fill: string; border: string; headerBg: string; headerText: string; minimapFill: string }
+> = {
+  forest: {
+    fill: 'rgba(47, 93, 58, 0.09)',
+    border: 'rgba(47, 93, 58, 0.55)',
+    headerBg: 'rgba(47, 93, 58, 0.9)',
+    headerText: '#f7f1e3',
+    minimapFill: 'rgba(47, 93, 58, 0.22)',
+  },
+  royal: {
+    fill: 'rgba(37, 78, 122, 0.09)',
+    border: 'rgba(37, 78, 122, 0.55)',
+    headerBg: 'rgba(37, 78, 122, 0.9)',
+    headerText: '#f7f1e3',
+    minimapFill: 'rgba(37, 78, 122, 0.22)',
+  },
+  gold: {
+    fill: 'rgba(184, 134, 11, 0.11)',
+    border: 'rgba(166, 118, 8, 0.6)',
+    headerBg: 'rgba(146, 102, 6, 0.92)',
+    headerText: '#f7f1e3',
+    minimapFill: 'rgba(184, 134, 11, 0.24)',
+  },
+  oxblood: {
+    fill: 'rgba(139, 38, 53, 0.09)',
+    border: 'rgba(139, 38, 53, 0.55)',
+    headerBg: 'rgba(139, 38, 53, 0.9)',
+    headerText: '#f7f1e3',
+    minimapFill: 'rgba(139, 38, 53, 0.22)',
+  },
+  ink: {
+    fill: 'rgba(42, 31, 22, 0.07)',
+    border: 'rgba(42, 31, 22, 0.45)',
+    headerBg: 'rgba(42, 31, 22, 0.88)',
+    headerText: '#f7f1e3',
+    minimapFill: 'rgba(42, 31, 22, 0.18)',
+  },
+};
+
 const ATTITUDE_STYLES: Record<string, string> = {
   ally: 'bg-forest/15 text-forest border-forest/40',
   neutral: 'bg-ink/10 text-ink border-ink/30',
@@ -185,6 +228,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const update = useAppStore((s) => s.updateCharacter);
   const allCharacters = useAppStore((s) => s.characters);
   const sheetEditMode = useAppStore((s) => s.sheetEditMode);
+  const setSheetEditMode = useAppStore((s) => s.setSheetEditMode);
   const otherCharacters = useMemo(
     () => Object.values(allCharacters).filter((ch) => ch.id !== c.id),
     [allCharacters, c.id],
@@ -238,6 +282,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
             memberIds: n.memberIds ? [...n.memberIds] : undefined,
           })),
           edges: currentBoard.edges.map((e) => ({ ...e })),
+          zones: currentBoard.zones ? currentBoard.zones.map((z) => ({ ...z })) : undefined,
           viewport: currentBoard.viewport ? { ...currentBoard.viewport } : undefined,
         };
         setUndoStack((prev) => [...prev.slice(-29), snapshot]);
@@ -268,6 +313,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       setViewport(activeBoard.viewport ?? { x: 80, y: 80, zoom: 1 });
       setSelectedNodeId(null);
       setSelectedEdgeId(null);
+      setSelectedZoneId(null);
       setConnectingFromId(null);
       setUndoStack([]);
     }
@@ -283,6 +329,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const [sketchModal, setSketchModal] = useState<{ bgImageId?: string; title?: string } | null>(null);
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [selectedZoneId, setSelectedZoneId] = useState<string | null>(null);
   const [inspectedAttachment, setInspectedAttachment] = useState<{
     att: InvestigationEdgeAttachment;
     edgeId: string;
@@ -294,7 +341,17 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const [showOldConnections, setShowOldConnections] = useState(false);
   const [showHiddenNodes, setShowHiddenNodes] = useState(false);
   const [showMinimap, setShowMinimap] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [showPinTray, setShowPinTray] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [isFullscreen]);
   const [mobileInspectorExpanded, setMobileInspectorExpanded] = useState(false);
   const [showMapConfig, setShowMapConfig] = useState(false);
   const [showTransferBar, setShowTransferBar] = useState(false);
@@ -352,6 +409,31 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     dx: number;
     dy: number;
     groupIds: string[];
+  } | null>(null);
+  const zoneDragRef = useRef<{
+    mode: 'move' | 'resize';
+    resizeEdge?: 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
+    zoneId: string;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+    moved: boolean;
+    carriedNodeIds: string[];
+    carriedZoneIds: string[];
+  } | null>(null);
+  const [draggingZoneState, setDraggingZoneState] = useState<{
+    id: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    dx: number;
+    dy: number;
+    carriedNodeIds: string[];
+    carriedZoneIds: string[];
   } | null>(null);
   const [hoverGroupId, setHoverGroupId] = useState<string | null>(null);
   const [hoverDeckId, setHoverDeckId] = useState<string | null>(null);
@@ -504,6 +586,15 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
             edges: b.edges.filter((ed) => ed.id !== selectedEdgeId),
           }));
           setSelectedEdgeId(null);
+        } else if (selectedZoneId) {
+          e.preventDefault();
+          const zId = selectedZoneId;
+          updateActiveBoard((b) => ({
+            ...b,
+            zones: (b.zones ?? []).filter((z) => z.id !== zId),
+            edges: b.edges.filter((ed) => ed.fromNodeId !== zId && ed.toNodeId !== zId),
+          }));
+          setSelectedZoneId(null);
         }
       }
     };
@@ -517,6 +608,37 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     for (const n of activeBoard.nodes) m.set(n.id, n);
     return m;
   }, [activeBoard.nodes]);
+
+  const zoneMap = useMemo(() => {
+    const m = new Map<string, InvestigationBoardZone>();
+    for (const z of activeBoard.zones ?? []) m.set(z.id, z);
+    return m;
+  }, [activeBoard.zones]);
+
+  const getZoneRect = useCallback(
+    (z: InvestigationBoardZone) => {
+      if (draggingZoneState) {
+        if (draggingZoneState.id === z.id) {
+          return {
+            x: draggingZoneState.x,
+            y: draggingZoneState.y,
+            width: draggingZoneState.width,
+            height: draggingZoneState.height,
+          };
+        }
+        if (draggingZoneState.carriedZoneIds.includes(z.id)) {
+          return {
+            x: z.x + draggingZoneState.dx,
+            y: z.y + draggingZoneState.dy,
+            width: z.width,
+            height: z.height,
+          };
+        }
+      }
+      return { x: z.x, y: z.y, width: z.width, height: z.height };
+    },
+    [draggingZoneState],
+  );
 
   // Map memberId -> parentGroupId
   const memberToGroup = useMemo(() => {
@@ -704,7 +826,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     [topLevelNodes, nodeMap, getTopLevelGroupHeight, getMemberRenderedHeight, isNestedGroupExpanded, isAncestorOf],
   );
 
-  // Effective position of a top-level node (accounting for single or multi-select live drag)
+  // Effective position of a top-level node (accounting for single, multi-select, or parent zone live drag)
   const getNodePos = useCallback(
     (node: InvestigationBoardNode) => {
       if (draggingNodePos) {
@@ -715,9 +837,12 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           return { x: node.x + draggingNodePos.dx, y: node.y + draggingNodePos.dy };
         }
       }
+      if (draggingZoneState && draggingZoneState.carriedNodeIds.includes(node.id)) {
+        return { x: node.x + draggingZoneState.dx, y: node.y + draggingZoneState.dy };
+      }
       return { x: node.x, y: node.y };
     },
-    [draggingNodePos],
+    [draggingNodePos, draggingZoneState],
   );
 
   // Resolve synced or custom node display info
@@ -785,11 +910,11 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       }
       const img = node.imageId ? images.find((i) => i.id === node.imageId) : undefined;
       return {
-        title: node.title || (node.isGroup ? 'Untitled Group' : 'Untitled Card'),
+        title: node.title || (node.isPin ? 'Cork Pin' : node.isGroup ? 'Untitled Group' : 'Untitled Card'),
         subtitle: node.subtitle,
         notes: node.notes,
-        badge: node.isGroup ? 'Group' : 'Clue / Note',
-        badgeCls: node.isGroup
+        badge: node.isPin ? 'Cork Pin' : node.isGroup ? 'Group' : 'Clue / Note',
+        badgeCls: node.isPin || node.isGroup
           ? 'bg-oxblood/15 text-oxblood-deep border-oxblood/40'
           : 'bg-gold/25 text-ink border-amber-700/40',
         imageUrl: img?.dataUrl,
@@ -822,9 +947,14 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     [nodeMap, resolveNode],
   );
 
-  // Compute world anchor for any node (top pin for free nodes/groups/decks, side edge for stacked members)
+  // Compute world anchor for any node or spatial zone
   const getNodeAnchor = useCallback(
     (nodeId: string, towardX?: number): { x: number; y: number } | null => {
+      const zone = zoneMap.get(nodeId);
+      if (zone) {
+        const zr = getZoneRect(zone);
+        return { x: zr.x + 14, y: zr.y + 12 };
+      }
       const node = nodeMap.get(nodeId);
       if (!node) return null;
       const directDeckId = cardToDeck.get(nodeId);
@@ -880,9 +1010,10 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         return { x: anchorX, y: curY + MEMBER_H / 2 };
       }
       const pos = getNodePos(node);
+      if (node.isPin) return { x: pos.x, y: pos.y };
       return { x: pos.x + CARD_W / 2, y: node.isDeck ? pos.y + 4 : pos.y + 8 };
     },
-    [nodeMap, cardToDeck, getNodePos, getAncestorGroupIds, getMemberRenderedHeight, isNestedGroupExpanded],
+    [nodeMap, zoneMap, getZoneRect, cardToDeck, getNodePos, getAncestorGroupIds, getMemberRenderedHeight, isNestedGroupExpanded],
   );
 
   // Center of viewport in world coordinates
@@ -896,9 +1027,30 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     };
   }, [viewport]);
 
-  // Pan camera smoothly to center on a node
+  // Pan camera smoothly to center on a node or spatial zone
   const focusNode = useCallback(
     (nodeId: string) => {
+      const targetZone = zoneMap.get(nodeId);
+      if (targetZone) {
+        if (targetZone.hidden) setShowHiddenNodes(true);
+        if (targetZone.old) setShowOldConnections(true);
+        const el = canvasRef.current;
+        if (!el) return;
+        const zr = getZoneRect(targetZone);
+        const cx = zr.x + zr.width / 2;
+        const cy = zr.y + zr.height / 2;
+        const nextZoom = Math.max(viewport.zoom, 0.75);
+        setViewport({
+          x: el.clientWidth / 2 - cx * nextZoom,
+          y: el.clientHeight / 2 - cy * nextZoom,
+          zoom: nextZoom,
+        });
+        setSelectedNodeId(null);
+        setSelectedEdgeId(null);
+        setMassEditEdgeIds(null);
+        setSelectedZoneId(targetZone.id);
+        return;
+      }
       const targetNode = nodeMap.get(nodeId);
       const ancestorIds = getAncestorGroupIds(nodeId);
       const ancestorNodes = ancestorIds
@@ -928,7 +1080,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       setPulseNodeId(nodeId);
       window.setTimeout(() => setPulseNodeId((cur) => (cur === nodeId ? null : cur)), 1400);
     },
-    [getNodeAnchor, viewport.zoom, nodeMap, getAncestorGroupIds, cardToDeck],
+    [getNodeAnchor, viewport.zoom, nodeMap, zoneMap, getZoneRect, getAncestorGroupIds, cardToDeck],
   );
 
   // Fit all visible nodes in view
@@ -1108,18 +1260,95 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
   // Never show both Left Pin Tray and Right Inspector at the same time (keeps canvas clearly visible!)
   useEffect(() => {
-    if (selectedNodeId || selectedEdgeId || (massEditEdgeIds && massEditEdgeIds.length > 0)) {
+    if (selectedNodeId || selectedEdgeId || selectedZoneId || (massEditEdgeIds && massEditEdgeIds.length > 0)) {
       setShowPinTray(false);
     } else {
       setMobileInspectorExpanded(false);
     }
-  }, [selectedNodeId, selectedEdgeId, massEditEdgeIds]);
+  }, [selectedNodeId, selectedEdgeId, selectedZoneId, massEditEdgeIds]);
 
-  // Canvas pointer down -> pan, box select, or lasso select
+  // Canvas pointer down -> Shift+Click cork pin, pan, box select, or lasso select
   const handleCanvasPointerDown = (e: React.PointerEvent) => {
     if (pinchRef.current) return;
     if (e.button !== 0 && e.button !== 1) return;
     const el = canvasRef.current;
+
+    // Shift + Left-Click in Edit Mode: drop a Cork Pin at this exact spot (and connect if in Connect Mode!)
+    if (
+      sheetEditMode &&
+      e.button === 0 &&
+      e.shiftKey &&
+      el &&
+      (connectingFromId || connectingFromIds || toolMode === 'pan')
+    ) {
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const wx = Math.round((e.clientX - rect.left - viewport.x) / viewport.zoom);
+      const wy = Math.round((e.clientY - rect.top - viewport.y) / viewport.zoom);
+      const pinNode: InvestigationBoardNode = {
+        id: `pin-${uid()}`,
+        kind: 'custom',
+        isPin: true,
+        title: '',
+        x: wx,
+        y: wy,
+        color: 'oxblood',
+      };
+      if (connectingFromIds && connectingFromIds.length > 0) {
+        const newEdges: InvestigationBoardEdge[] = connectingFromIds.map((fromId) => ({
+          id: `edge-${uid()}`,
+          fromNodeId: fromId,
+          toNodeId: pinNode.id,
+          label: '',
+          color: 'oxblood',
+          style: 'solid',
+          arrow: 'none',
+        }));
+        updateActiveBoard((b) => ({
+          ...b,
+          nodes: [...b.nodes, pinNode],
+          edges: [...b.edges, ...newEdges],
+        }));
+        setConnectingFromIds(null);
+        setSelectedNodeIds(new Set());
+        setSelectedNodeId(pinNode.id);
+        setSelectedEdgeId(null);
+        setSelectedZoneId(null);
+        setMassEditEdgeIds(null);
+      } else if (connectingFromId) {
+        const newEdge: InvestigationBoardEdge = {
+          id: `edge-${uid()}`,
+          fromNodeId: connectingFromId,
+          toNodeId: pinNode.id,
+          label: '',
+          color: 'oxblood',
+          style: 'solid',
+          arrow: 'none',
+        };
+        updateActiveBoard((b) => ({
+          ...b,
+          nodes: [...b.nodes, pinNode],
+          edges: [...b.edges, newEdge],
+        }));
+        setConnectingFromId(null);
+        setSelectedNodeId(pinNode.id);
+        setSelectedEdgeId(null);
+        setSelectedZoneId(null);
+        setMassEditEdgeIds(null);
+      } else {
+        updateActiveBoard((b) => ({
+          ...b,
+          nodes: [...b.nodes, pinNode],
+        }));
+        setSelectedNodeIds(new Set());
+        setSelectedNodeId(pinNode.id);
+        setSelectedEdgeId(null);
+        setSelectedZoneId(null);
+        setMassEditEdgeIds(null);
+      }
+      return;
+    }
+
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
 
     // While connecting, allow dragging to pan/navigate across the board (only a clean tap without dragging cancels Connect Mode on pointerUp)
@@ -1202,6 +1431,58 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         if (last && Math.hypot(wx - last.x, wy - last.y) < 6) return prev;
         return [...prev, { x: wx, y: wy }];
       });
+      return;
+    }
+
+    if (zoneDragRef.current) {
+      const zd = zoneDragRef.current;
+      const dx = Math.round((e.clientX - zd.startClientX) / viewport.zoom);
+      const dy = Math.round((e.clientY - zd.startClientY) / viewport.zoom);
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) zd.moved = true;
+      if (zd.mode === 'move') {
+        setDraggingZoneState({
+          id: zd.zoneId,
+          x: zd.origX + dx,
+          y: zd.origY + dy,
+          width: zd.origW,
+          height: zd.origH,
+          dx,
+          dy,
+          carriedNodeIds: zd.carriedNodeIds,
+          carriedZoneIds: zd.carriedZoneIds,
+        });
+      } else {
+        const edge = zd.resizeEdge ?? 'se';
+        let nextX = zd.origX;
+        let nextY = zd.origY;
+        let nextW = zd.origW;
+        let nextH = zd.origH;
+        if (edge.includes('e')) {
+          nextW = Math.max(240, zd.origW + dx);
+        }
+        if (edge.includes('w')) {
+          nextW = Math.max(240, zd.origW - dx);
+          nextX = zd.origX + (zd.origW - nextW);
+        }
+        if (edge.includes('s')) {
+          nextH = Math.max(160, zd.origH + dy);
+        }
+        if (edge.includes('n')) {
+          nextH = Math.max(160, zd.origH - dy);
+          nextY = zd.origY + (zd.origH - nextH);
+        }
+        setDraggingZoneState({
+          id: zd.zoneId,
+          x: nextX,
+          y: nextY,
+          width: nextW,
+          height: nextH,
+          dx: 0,
+          dy: 0,
+          carriedNodeIds: [],
+          carriedZoneIds: [],
+        });
+      }
       return;
     }
 
@@ -1325,6 +1606,38 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       return;
     }
 
+    if (zoneDragRef.current) {
+      const zd = zoneDragRef.current;
+      zoneDragRef.current = null;
+      const finalZone = draggingZoneState;
+      setDraggingZoneState(null);
+      if (zd.moved && finalZone) {
+        const carriedSet = new Set(finalZone.carriedNodeIds);
+        const carriedZonesSet = new Set(finalZone.carriedZoneIds);
+        updateActiveBoard((b) => ({
+          ...b,
+          zones: (b.zones ?? []).map((z) => {
+            if (z.id === zd.zoneId) {
+              return { ...z, x: finalZone.x, y: finalZone.y, width: finalZone.width, height: finalZone.height };
+            }
+            if (carriedZonesSet.has(z.id)) {
+              return { ...z, x: z.x + finalZone.dx, y: z.y + finalZone.dy };
+            }
+            return z;
+          }),
+          nodes:
+            carriedSet.size > 0
+              ? b.nodes.map((n) =>
+                  carriedSet.has(n.id)
+                    ? { ...n, x: n.x + finalZone.dx, y: n.y + finalZone.dy }
+                    : n,
+                )
+              : b.nodes,
+        }));
+      }
+      return;
+    }
+
     if (nodeDragRef.current) {
       const d = nodeDragRef.current;
       nodeDragRef.current = null;
@@ -1432,6 +1745,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         } else {
           setSelectedNodeId(null);
           setSelectedEdgeId(null);
+          setSelectedZoneId(null);
           setSelectedNodeIds(new Set());
         }
       } else {
@@ -1551,6 +1865,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     setSelectedNodeIds(new Set());
     setSelectedNodeId(nodeId);
     setSelectedEdgeId(null);
+    setSelectedZoneId(null);
     setMassEditEdgeIds(null);
   };
 
@@ -2517,9 +2832,11 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     if (nextOld && !showOldConnections) setSelectedNodeIds(new Set());
   };
 
-  // True if this node, any ancestor group, or its parent deck is marked Old / Resolved
+  // True if this node/zone, any ancestor group, or its parent deck is marked Old / Resolved
   const isNodeOld = useCallback(
     (nodeId: string): boolean => {
+      const z = zoneMap.get(nodeId);
+      if (z) return Boolean(z.old);
       const n = nodeMap.get(nodeId);
       if (!n) return false;
       if (n.old) return true;
@@ -2533,12 +2850,14 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       }
       return false;
     },
-    [nodeMap, getAncestorGroupIds, cardToDeck],
+    [nodeMap, zoneMap, getAncestorGroupIds, cardToDeck],
   );
 
-  // True if this node, any ancestor group, or its parent deck is marked hidden
+  // True if this node/zone, any ancestor group, or its parent deck is marked hidden
   const isNodeHidden = useCallback(
     (nodeId: string): boolean => {
+      const z = zoneMap.get(nodeId);
+      if (z) return Boolean(z.hidden);
       const n = nodeMap.get(nodeId);
       if (!n) return false;
       if (n.hidden) return true;
@@ -2552,7 +2871,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       }
       return false;
     },
-    [nodeMap, getAncestorGroupIds, cardToDeck],
+    [nodeMap, zoneMap, getAncestorGroupIds, cardToDeck],
   );
 
   const visibleTopLevelNodes = useMemo(
@@ -2740,6 +3059,135 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   const selectedEdge = selectedEdgeId
     ? activeBoard.edges.find((e) => e.id === selectedEdgeId) ?? null
     : null;
+  const visibleZones = useMemo(
+    () =>
+      (activeBoard.zones ?? [])
+        .filter((z) => (showHiddenNodes || !z.hidden) && (showOldConnections || !z.old))
+        // Render larger zones (Districts) beneath smaller nested zones (Buildings/Rooms) so every header stays clickable
+        .sort((a, b) => b.width * b.height - a.width * a.height),
+    [activeBoard.zones, showHiddenNodes, showOldConnections],
+  );
+  const selectedZone = selectedZoneId
+    ? (activeBoard.zones ?? []).find((z) => z.id === selectedZoneId) ?? null
+    : null;
+
+  const resolveZoneTitle = useCallback(
+    (z: InvestigationBoardZone) => {
+      const synced = z.refOrgId ? orgsAndStuff.find((o) => o.id === z.refOrgId) : undefined;
+      return synced?.name || z.title || 'Untitled Zone';
+    },
+    [orgsAndStuff],
+  );
+
+  const resolveEndpointTitle = useCallback(
+    (id: string): string => {
+      const n = nodeMap.get(id);
+      if (n) return resolveNode(n).title;
+      const z = zoneMap.get(id);
+      if (z) return resolveZoneTitle(z);
+      return 'Unknown';
+    },
+    [nodeMap, zoneMap, resolveNode, resolveZoneTitle],
+  );
+
+  const getNodesInsideZone = (z: InvestigationBoardZone) =>
+    topLevelNodes.filter((n) => {
+      if (!showHiddenNodes && n.hidden) return false;
+      if (!showOldConnections && n.old) return false;
+      const cx = n.isPin ? n.x : n.x + CARD_W / 2;
+      const cy = n.isPin ? n.y : n.y + 34;
+      return cx >= z.x && cx <= z.x + z.width && cy >= z.y && cy <= z.y + z.height;
+    });
+
+  const getSubZonesInsideZone = (z: InvestigationBoardZone) => {
+    const myArea = z.width * z.height;
+    return visibleZones.filter((other) => {
+      if (other.id === z.id) return false;
+      if (other.width * other.height >= myArea) return false;
+      const cx = other.x + other.width / 2;
+      const cy = other.y + other.height / 2;
+      return cx >= z.x && cx <= z.x + z.width && cy >= z.y && cy <= z.y + z.height;
+    });
+  };
+
+  const createZoneAtCenter = (opts?: {
+    title?: string;
+    subtitle?: string;
+    notes?: string;
+    refOrgId?: string;
+    color?: InvestigationEdgeColor;
+  }) => {
+    const center = getViewportCenterWorld();
+    const w = 480;
+    const h = 340;
+    const zone: InvestigationBoardZone = {
+      id: `zone-${uid()}`,
+      title: opts?.title || 'New Place / Zone',
+      subtitle: opts?.subtitle,
+      notes: opts?.notes,
+      refOrgId: opts?.refOrgId,
+      x: Math.round(center.x - w / 2 + CARD_W / 2),
+      y: Math.round(center.y - h / 2 + 40),
+      width: w,
+      height: h,
+      color: opts?.color ?? 'forest',
+    };
+    updateActiveBoard((b) => ({
+      ...b,
+      zones: [...(b.zones ?? []), zone],
+    }));
+    setSelectedNodeId(null);
+    setSelectedEdgeId(null);
+    setMassEditEdgeIds(null);
+    setSelectedZoneId(zone.id);
+  };
+
+  const startZoneDrag = (
+    e: React.PointerEvent,
+    zone: InvestigationBoardZone,
+    mode: 'move' | 'resize',
+    resizeEdge?: 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw',
+  ) => {
+    if (!sheetEditMode || e.button !== 0) return;
+    e.stopPropagation();
+    const myArea = zone.width * zone.height;
+    const carriedNodeIds =
+      mode === 'move' && !e.altKey
+        ? topLevelNodes
+            .filter((n) => {
+              const cx = n.isPin ? n.x : n.x + CARD_W / 2;
+              const cy = n.isPin ? n.y : n.y + 34;
+              return cx >= zone.x && cx <= zone.x + zone.width && cy >= zone.y && cy <= zone.y + zone.height;
+            })
+            .map((n) => n.id)
+        : [];
+    const carriedZoneIds =
+      mode === 'move' && !e.altKey
+        ? (activeBoard.zones ?? [])
+            .filter((other) => {
+              if (other.id === zone.id) return false;
+              if (other.width * other.height >= myArea) return false;
+              const cx = other.x + other.width / 2;
+              const cy = other.y + other.height / 2;
+              return cx >= zone.x && cx <= zone.x + zone.width && cy >= zone.y && cy <= zone.y + zone.height;
+            })
+            .map((z) => z.id)
+        : [];
+    zoneDragRef.current = {
+      mode,
+      resizeEdge,
+      zoneId: zone.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: zone.x,
+      origY: zone.y,
+      origW: zone.width,
+      origH: zone.height,
+      moved: false,
+      carriedNodeIds,
+      carriedZoneIds,
+    };
+  };
 
   const bgImage = activeBoard.backgroundImageId
     ? images.find((i) => i.id === activeBoard.backgroundImageId)
@@ -2818,7 +3266,14 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
   }, [activeBoard.nodes]);
 
   return (
-    <div className="parchment-panel rounded-md overflow-hidden flex flex-col">
+    <div
+      className={cn(
+        'flex flex-col overflow-hidden',
+        isFullscreen
+          ? 'fixed inset-0 z-50 bg-parchment'
+          : 'parchment-panel rounded-md',
+      )}
+    >
       {/* Top Toolbar — Row 1 stays 100% constant in Play & Edit Mode */}
       <div className="relative z-20 flex flex-wrap items-center justify-between gap-2 border-b border-ink/20 bg-parchment-light/95 px-2.5 py-2">
         {/* Left: Board switcher & Send to Character */}
@@ -2954,6 +3409,44 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           >
             <Compass className="h-3 w-3" /> Map
           </button>
+
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => setSheetEditMode(!sheetEditMode)}
+              className={cn(
+                'rounded-sm border px-2 h-7 text-xs font-display inline-flex items-center gap-1',
+                sheetEditMode
+                  ? 'border-oxblood bg-oxblood text-primary-foreground'
+                  : 'border-ink/30 bg-parchment text-ink hover:bg-secondary',
+              )}
+              title="Toggle Edit Mode / Play Mode"
+            >
+              <Pencil className="h-3 w-3" /> {sheetEditMode ? 'Edit Mode' : 'Play Mode'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            className={cn(
+              'rounded-sm border px-2 h-7 text-xs font-display inline-flex items-center gap-1',
+              isFullscreen
+                ? 'border-oxblood bg-oxblood/15 text-oxblood-deep hover:bg-oxblood/25'
+                : 'border-ink/30 bg-parchment text-ink-faded hover:text-ink',
+            )}
+            title={isFullscreen ? 'Exit Full Screen' : 'Open Investigation Board in Full Screen'}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" /> Exit Full
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" /> Full Screen
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -3005,6 +3498,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                 if (next) {
                   setSelectedNodeId(null);
                   setSelectedEdgeId(null);
+                  setSelectedZoneId(null);
                   setMassEditEdgeIds(null);
                 }
                 return next;
@@ -3242,11 +3736,11 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           <span>
             {connectingFromIds ? (
               <>
-                <strong>Mass connecting {connectingFromIds.length} cards</strong> — click any target card or stacked member to link all of them (Esc to cancel).
+                <strong>Mass connecting {connectingFromIds.length} cards</strong> — click any target card, member, or zone (or <strong>Shift+Click</strong> anywhere to drop a pin · Esc to cancel).
               </>
             ) : (
               <>
-                <strong>Drawing connection from "{resolveNode(nodeMap.get(connectingFromId!)!).title}"</strong> — click any card or stacked member to connect (Esc to cancel).
+                <strong>Drawing connection from "{resolveEndpointTitle(connectingFromId!)}"</strong> — click any card, member, or zone (or <strong>Shift+Click</strong> anywhere to drop a pin · Esc to cancel).
               </>
             )}
           </span>
@@ -3264,7 +3758,12 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       )}
 
       {/* Main Canvas + Side Drawers */}
-      <div className="relative flex flex-1 min-h-[620px] h-[72vh] overflow-hidden">
+      <div
+        className={cn(
+          'relative flex flex-1 overflow-hidden',
+          isFullscreen ? 'min-h-0' : 'min-h-[620px] h-[72vh]',
+        )}
+      >
         {/* Left Pin / Create Floating Overlay Drawer (Edit Mode) */}
         {sheetEditMode && showPinTray && (
           <aside className="absolute left-0 top-0 bottom-0 z-30 w-64 max-w-[85vw] border-r border-ink/30 bg-parchment-light/95 shadow-xl flex flex-col overflow-hidden">
@@ -3293,6 +3792,14 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                   className="rounded-sm border border-oxblood/45 bg-oxblood/10 px-1.5 py-1 text-[0.65rem] font-display text-oxblood-deep hover:bg-oxblood/20 flex items-center justify-center gap-1"
                 >
                   <Layers className="h-3 w-3" /> Group Stack
+                </button>
+                <button
+                  type="button"
+                  onClick={() => createZoneAtCenter()}
+                  className="col-span-2 rounded-sm border border-forest/50 bg-forest/12 px-1.5 py-1 text-[0.65rem] font-display text-forest hover:bg-forest/20 flex items-center justify-center gap-1"
+                  title="Add a resizable spatial backdrop region (e.g. City, District, Tavern) beneath cards & groups"
+                >
+                  <MapIcon className="h-3 w-3" /> + Place / Spatial Zone
                 </button>
                 <button
                   type="button"
@@ -3597,6 +4104,169 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               />
             )}
 
+            {/* Spatial Zones / Place Regions (rendered beneath all cards & red strings) */}
+            {visibleZones.map((zone) => {
+              const rect = getZoneRect(zone);
+              const zc = ZONE_COLORS[zone.color ?? 'forest'] ?? ZONE_COLORS.forest;
+              const syncedPlace = zone.refOrgId
+                ? orgsAndStuff.find((o) => o.id === zone.refOrgId)
+                : undefined;
+              const zTitle = syncedPlace?.name || zone.title || 'Untitled Zone';
+              const isSelectedZone = selectedZoneId === zone.id;
+              const insideCount = getNodesInsideZone(zone).length;
+
+              return (
+                <div
+                  key={zone.id}
+                  style={{
+                    left: rect.x,
+                    top: rect.y,
+                    width: rect.width,
+                    height: rect.height,
+                    backgroundColor: zc.fill,
+                    borderColor: isSelectedZone ? '#8b2635' : zc.border,
+                  }}
+                  className={cn(
+                    'pointer-events-none absolute z-0 rounded-md border-2 border-dashed transition-shadow',
+                    isSelectedZone && 'ring-2 ring-oxblood/40 shadow-md',
+                    zone.hidden && 'opacity-50',
+                    zone.old && 'opacity-70',
+                  )}
+                >
+                  {/* Draggable / Selectable / Connectable Zone Header Tab */}
+                  <div
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      if (connectingFromId || connectingFromIds) {
+                        justFinishedConnectRef.current = true;
+                        finishConnection(zone.id);
+                        return;
+                      }
+                      if (sheetEditMode) startZoneDrag(e, zone, 'move');
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (justFinishedConnectRef.current) {
+                        justFinishedConnectRef.current = false;
+                        return;
+                      }
+                      if (connectingFromId || connectingFromIds) {
+                        finishConnection(zone.id);
+                        return;
+                      }
+                      setSelectedNodeId(null);
+                      setSelectedEdgeId(null);
+                      setMassEditEdgeIds(null);
+                      setSelectedZoneId(zone.id);
+                    }}
+                    style={{
+                      backgroundColor: zc.headerBg,
+                      color: zc.headerText,
+                    }}
+                    title={
+                      connectingFromId || connectingFromIds
+                        ? `Click to connect string to "${zTitle}"`
+                        : sheetEditMode
+                        ? 'Click to inspect · Drag header to move zone + sub-zones & cards inside (Alt+drag moves frame only)'
+                        : 'Click to inspect zone'
+                    }
+                    className={cn(
+                      'relative z-10 pointer-events-auto inline-flex items-center gap-1.5 rounded-tl-[4px] rounded-br-md px-2.5 py-1 shadow-sm max-w-full',
+                      connectingFromId || connectingFromIds
+                        ? 'cursor-crosshair ring-2 ring-gold'
+                        : sheetEditMode
+                        ? 'cursor-grab active:cursor-grabbing'
+                        : 'cursor-pointer',
+                    )}
+                  >
+                    <MapIcon className="h-3.5 w-3.5 shrink-0 opacity-90" />
+                    <span className="font-display text-xs font-bold uppercase tracking-wider truncate">
+                      {zTitle}
+                    </span>
+                    {zone.subtitle && (
+                      <span className="text-[0.62rem] opacity-80 truncate">
+                        · {zone.subtitle}
+                      </span>
+                    )}
+                    <span className="rounded-sm bg-black/20 px-1.5 py-0.2 text-[0.58rem] font-mono shrink-0">
+                      {insideCount}
+                    </span>
+                    {sheetEditMode && (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => startConnection(e, zone.id)}
+                        className="rounded p-0.5 text-gold hover:bg-white/15 shrink-0"
+                        title={`Connect a string from "${zTitle}"`}
+                      >
+                        <Link2 className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* All-Edge & Corner Resize Handles (Edit Mode) */}
+                  {sheetEditMode && (
+                    <>
+                      {/* Top, Bottom, Left, Right edge strips */}
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'n')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag top edge to resize"
+                        className="pointer-events-auto absolute -top-1.5 left-3 right-3 h-3 cursor-ns-resize"
+                      />
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 's')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag bottom edge to resize"
+                        className="pointer-events-auto absolute -bottom-1.5 left-3 right-3 h-3 cursor-ns-resize"
+                      />
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'w')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag left edge to resize"
+                        className="pointer-events-auto absolute top-3 bottom-3 -left-1.5 w-3 cursor-ew-resize"
+                      />
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'e')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag right edge to resize"
+                        className="pointer-events-auto absolute top-3 bottom-3 -right-1.5 w-3 cursor-ew-resize"
+                      />
+                      {/* 4 Corner handles */}
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'nw')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag top-left corner to resize"
+                        className="pointer-events-auto absolute -top-1.5 -left-1.5 h-3.5 w-3.5 cursor-nwse-resize"
+                      />
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'ne')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag top-right corner to resize"
+                        className="pointer-events-auto absolute -top-1.5 -right-1.5 h-3.5 w-3.5 cursor-nesw-resize"
+                      />
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'sw')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag bottom-left corner to resize"
+                        className="pointer-events-auto absolute -bottom-1.5 -left-1.5 h-3.5 w-3.5 cursor-nesw-resize"
+                      />
+                      <div
+                        onPointerDown={(e) => startZoneDrag(e, zone, 'resize', 'se')}
+                        onClick={(e) => e.stopPropagation()}
+                        title="Drag bottom-right corner to resize"
+                        className="pointer-events-auto absolute -bottom-1 -right-1 h-5 w-5 cursor-nwse-resize flex items-end justify-end p-1 text-ink/50 hover:text-oxblood-deep"
+                      >
+                        <svg width="10" height="10" viewBox="0 0 10 10" className="opacity-75">
+                          <path d="M9 1L1 9M9 5L5 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                        </svg>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+
             {/* Top-Level Cards, Group Stacks & Card Decks */}
             {visibleTopLevelNodes.map((node) => {
               const pos = getNodePos(node);
@@ -3828,6 +4498,90 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
               }
 
               const info = resolveNode(node);
+
+              // Render Compact Cork Pin (tactile cork peg + optional label above, no full card body)
+              if (node.isPin) {
+                const tackColor = node.old
+                  ? '#254e7a'
+                  : EDGE_COLORS[node.color ?? 'oxblood']?.dot ?? '#8b2635';
+                const pinLabel = node.title?.trim();
+                return (
+                  <div
+                    key={node.id}
+                    onPointerDown={(e) => handleNodePointerDown(e, node)}
+                    onClick={(e) => handleNodeClick(e, node.id)}
+                    onMouseEnter={() => setHoveredNodeId(node.id)}
+                    onMouseLeave={() => setHoveredNodeId((cur) => (cur === node.id ? null : cur))}
+                    style={{ left: pos.x, top: pos.y }}
+                    className={cn(
+                      'group absolute -translate-x-1/2 -translate-y-1/2 select-none',
+                      isSelected || isMultiSelected ? 'z-30' : 'z-20',
+                      node.hidden && 'opacity-50',
+                      node.old && 'opacity-75',
+                      connectingFromId || connectingFromIds
+                        ? 'cursor-crosshair'
+                        : 'cursor-grab active:cursor-grabbing',
+                    )}
+                    title={pinLabel || 'Cork Pin (click to name or connect)'}
+                  >
+                    {/* Floating label ABOVE the cork (absolute so string anchor stays dead-center on the cork) */}
+                    {pinLabel && (
+                      <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 rounded-sm bg-ink/90 px-1.5 py-0.5 font-display text-[0.65rem] font-semibold text-parchment shadow-sm whitespace-nowrap max-w-[170px] truncate">
+                        {pinLabel}
+                      </div>
+                    )}
+
+                    <div className="relative flex items-center justify-center">
+                      <div
+                        className={cn(
+                          'h-7 w-7 transition-transform relative drop-shadow-[0_2px_2px_rgba(42,31,22,0.45)]',
+                          isSelected || isMultiSelected
+                            ? 'scale-125 ring-2 ring-gold rounded-full'
+                            : 'group-hover:scale-110',
+                          isPulsing && 'ring-4 ring-gold rounded-full animate-pulse',
+                        )}
+                      >
+                        <svg viewBox="0 0 28 28" className="h-full w-full block overflow-visible">
+                          {/* Soft cast shadow on the board */}
+                          <ellipse cx="16.5" cy="15.8" rx="4.2" ry="1.8" transform="rotate(-18 16.5 15.8)" fill="#2a1f16" opacity="0.28" />
+
+                          {/* Pinhole & metallic needle entering exact center (14,14) */}
+                          <circle cx="14" cy="14" r="1.4" fill="#2a1f16" opacity="0.65" />
+                          <line x1="14" y1="14" x2="18.2" y2="8.8" stroke="#cbd5e1" strokeWidth="2" strokeLinecap="round" />
+                          <line x1="14" y1="14" x2="18.2" y2="8.8" stroke="#475569" strokeWidth="0.7" strokeLinecap="round" />
+
+                          {/* Angled 3D pushpin collar, barrel & domed head */}
+                          <g transform="translate(19.6, 7.2) rotate(38)">
+                            {/* Lower flange */}
+                            <ellipse cx="0" cy="2.1" rx="4.8" ry="2" fill={tackColor} stroke="#f7f1e3" strokeWidth="0.8" />
+                            {/* Narrow waist / grip */}
+                            <rect x="-2.4" y="-2.4" width="4.8" height="4.4" rx="1.1" fill={tackColor} />
+                            {/* Top domed head */}
+                            <ellipse cx="0" cy="-2.6" rx="5.5" ry="2.5" fill={tackColor} stroke="#f7f1e3" strokeWidth="0.95" />
+                            {/* Specular highlight */}
+                            <ellipse cx="-1.5" cy="-3.2" rx="1.9" ry="0.8" fill="#ffffff" opacity="0.58" />
+                          </g>
+                        </svg>
+                      </div>
+                      {sheetEditMode && !connectingFromId && !connectingFromIds && (
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => startConnection(e, node.id)}
+                          className={cn(
+                            'absolute -right-6 top-1/2 -translate-y-1/2 rounded-full border border-ink/30 bg-parchment-light p-0.5 text-oxblood-deep shadow-sm hover:bg-oxblood hover:text-primary-foreground transition-opacity',
+                            isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+                          )}
+                          title="Connect string from this cork pin"
+                        >
+                          <Link2 className="h-3 w-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              }
+
               const isDropTarget = hoverGroupId === node.id;
               const members = node.isGroup
                 ? (node.memberIds ?? [])
@@ -4677,6 +5431,23 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                 onClick={handleMinimapClick}
                 className="block cursor-pointer bg-parchment rounded-[2px]"
               >
+                {/* Spatial Zones */}
+                {visibleZones.map((z) => {
+                  const zc = ZONE_COLORS[z.color ?? 'forest'] ?? ZONE_COLORS.forest;
+                  return (
+                    <rect
+                      key={z.id}
+                      x={z.x}
+                      y={z.y}
+                      width={z.width}
+                      height={z.height}
+                      rx={14}
+                      fill={zc.minimapFill}
+                      stroke={zc.border}
+                      strokeWidth={Math.max(4, minimapBounds.width / 140)}
+                    />
+                  );
+                })}
                 {/* Edges */}
                 {visibleEdges.map((e) => {
                   const a = getNodeAnchor(e.fromNodeId);
@@ -4760,8 +5531,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           </div>
         </div>
 
-        {/* Right Article / Deck / Connection Inspector Drawer */}
-        {(selectedNode || selectedEdge || (massEditEdgeIds && massEditEdgeIds.length > 0)) && (
+        {/* Right Article / Deck / Connection / Zone Inspector Drawer */}
+        {(selectedNode || selectedEdge || selectedZone || (massEditEdgeIds && massEditEdgeIds.length > 0)) && (
           <aside
             ref={inspectorRef}
             onDragOver={(e) => {
@@ -4881,6 +5652,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                 onClick={() => {
                   setSelectedNodeId(null);
                   setSelectedEdgeId(null);
+                  setSelectedZoneId(null);
                   setMassEditEdgeIds(null);
                 }}
                 className="inline-flex items-center gap-0.5 text-[0.68rem] text-ink-faded"
@@ -4893,13 +5665,310 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                 Drop to add into "{selectedNode.title || 'Deck'}"
               </div>
             )}
+            {selectedZone && (() => {
+              const patchZone = (patch: Partial<InvestigationBoardZone>) => {
+                updateActiveBoard((b) => ({
+                  ...b,
+                  zones: (b.zones ?? []).map((z) =>
+                    z.id === selectedZone.id ? { ...z, ...patch } : z,
+                  ),
+                }));
+              };
+              const syncedOrg = selectedZone.refOrgId
+                ? orgsAndStuff.find((o) => o.id === selectedZone.refOrgId)
+                : undefined;
+              const insideNodes = getNodesInsideZone(selectedZone);
+              const insideSubZones = getSubZonesInsideZone(selectedZone);
+              const zoneEdges = activeBoard.edges.filter(
+                (e) => e.fromNodeId === selectedZone.id || e.toNodeId === selectedZone.id,
+              );
+
+              return (
+                <>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-display text-sm text-forest flex items-center gap-1.5 leading-tight">
+                        <MapIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{syncedOrg?.name || selectedZone.title || 'Spatial Zone'}</span>
+                      </div>
+                      <span className="mt-1 inline-block rounded-sm border border-forest/40 bg-forest/15 px-1.5 py-0.2 text-[0.6rem] uppercase font-display text-forest">
+                        Place / Spatial Zone
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedZoneId(null)}
+                      className="text-ink-faded hover:text-ink"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+
+                  {sheetEditMode ? (
+                    <div className="space-y-2 border-t border-ink/15 pt-2">
+                      <label className="block space-y-0.5">
+                        <span className="text-[0.62rem] uppercase text-ink-faded font-display">
+                          Link to Notes Place / Org (optional)
+                        </span>
+                        <select
+                          value={selectedZone.refOrgId ?? ''}
+                          onChange={(e) => {
+                            const oid = e.target.value || undefined;
+                            const org = oid ? orgsAndStuff.find((o) => o.id === oid) : undefined;
+                            patchZone({
+                              refOrgId: oid,
+                              ...(org ? { title: org.name, notes: org.details ?? selectedZone.notes } : {}),
+                            });
+                          }}
+                          className="h-7 w-full rounded-sm border border-ink/35 bg-parchment px-1.5 text-xs"
+                        >
+                          <option value="">— Board-only zone —</option>
+                          {orgsAndStuff.map((o) => (
+                            <option key={o.id} value={o.id}>
+                              {o.name} ({o.kind})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      {!syncedOrg && (
+                        <Input
+                          value={selectedZone.title}
+                          onChange={(e) => patchZone({ title: e.target.value })}
+                          placeholder="Zone name (e.g. Waterdeep, The Docks)"
+                          className="h-7 text-xs bg-parchment"
+                        />
+                      )}
+
+                      <Input
+                        value={selectedZone.subtitle ?? ''}
+                        onChange={(e) => patchZone({ subtitle: e.target.value || undefined })}
+                        placeholder="Subtitle (e.g. Harbor District)"
+                        className="h-7 text-xs bg-parchment"
+                      />
+
+                      <div className="space-y-1">
+                        <span className="text-[0.62rem] uppercase text-ink-faded font-display">
+                          Zone Color
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          {(Object.keys(EDGE_COLORS) as InvestigationEdgeColor[]).map((ck) => (
+                            <button
+                              key={ck}
+                              type="button"
+                              onClick={() => patchZone({ color: ck })}
+                              title={EDGE_COLORS[ck].label}
+                              className={cn(
+                                'h-5 w-5 rounded-full border-2 transition-transform',
+                                (selectedZone.color ?? 'forest') === ck
+                                  ? 'border-ink scale-110'
+                                  : 'border-parchment-light',
+                              )}
+                              style={{ backgroundColor: EDGE_COLORS[ck].dot }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+
+                      <textarea
+                        value={syncedOrg ? syncedOrg.details ?? '' : selectedZone.notes ?? ''}
+                        onChange={(e) => {
+                          if (syncedOrg) {
+                            patchNotesData({
+                              orgsAndStuff: orgsAndStuff.map((o) =>
+                                o.id === syncedOrg.id ? { ...o, details: e.target.value } : o,
+                              ),
+                            });
+                          } else {
+                            patchZone({ notes: e.target.value });
+                          }
+                        }}
+                        rows={3}
+                        placeholder="Notes about this location or zone..."
+                        className="w-full rounded-sm border border-ink/30 bg-parchment p-1.5 text-xs"
+                      />
+
+                      <div className="flex items-center gap-3 text-xs">
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedZone.old)}
+                            onChange={(e) => patchZone({ old: e.target.checked || undefined })}
+                            className="h-3.5 w-3.5 accent-royal"
+                          />
+                          <span>Old / Resolved</span>
+                        </label>
+                        <label className="flex items-center gap-1.5 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(selectedZone.hidden)}
+                            onChange={(e) => patchZone({ hidden: e.target.checked || undefined })}
+                            className="h-3.5 w-3.5 accent-ink"
+                          />
+                          <span>Hidden</span>
+                        </label>
+                      </div>
+
+                      <div className="text-[0.65rem] italic text-ink-faded">
+                        Tip: Drag the zone header to move the zone + all cards inside. Hold <kbd className="font-mono">Alt</kbd> while dragging to move just the frame. Drag the bottom-right corner to resize.
+                      </div>
+
+                      <div className="flex gap-1.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={(e) => startConnection(e, selectedZone.id)}
+                          className="h-7 flex-1 text-xs bg-oxblood text-primary-foreground hover:bg-oxblood-deep gap-1"
+                        >
+                          <Link2 className="h-3 w-3" /> Connect
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            const zId = selectedZone.id;
+                            updateActiveBoard((b) => ({
+                              ...b,
+                              zones: (b.zones ?? []).filter((z) => z.id !== zId),
+                              edges: b.edges.filter((ed) => ed.fromNodeId !== zId && ed.toNodeId !== zId),
+                            }));
+                            setSelectedZoneId(null);
+                          }}
+                          className="h-7 text-xs border-destructive/45 text-destructive hover:bg-destructive/10 gap-1"
+                          title="Delete Zone (keeps cards inside)"
+                        >
+                          <Trash2 className="h-3 w-3" /> Delete
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    (syncedOrg?.details || selectedZone.notes) && (
+                      <div className="border-t border-ink/15 pt-2 text-xs text-ink whitespace-pre-wrap leading-relaxed">
+                        <KeywordText text={syncedOrg?.details || selectedZone.notes || ''} />
+                      </div>
+                    )
+                  )}
+
+                  {/* Sub-Zones & Cards currently inside this zone */}
+                  {insideSubZones.length > 0 && (
+                    <div className="border-t border-ink/15 pt-2 space-y-1">
+                      <div className="text-[0.62rem] uppercase text-forest font-display">
+                        Sub-Zones Inside ({insideSubZones.length})
+                      </div>
+                      <div className="space-y-1">
+                        {insideSubZones.map((sz) => (
+                          <button
+                            key={sz.id}
+                            type="button"
+                            onClick={() => focusNode(sz.id)}
+                            className="w-full rounded-sm border border-forest/30 bg-forest/10 px-2 py-1 text-left hover:border-forest flex items-center justify-between gap-1.5"
+                          >
+                            <span className="font-display text-[0.7rem] text-forest truncate">
+                              {resolveZoneTitle(sz)}
+                            </span>
+                            <span className="text-[0.58rem] uppercase text-ink-faded shrink-0">Zone</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="border-t border-ink/15 pt-2 space-y-1">
+                    <div className="text-[0.62rem] uppercase text-ink-faded font-display">
+                      Cards &amp; Groups Inside ({insideNodes.length})
+                    </div>
+                    {insideNodes.length === 0 ? (
+                      <div className="text-[0.68rem] italic text-ink-faded">
+                        Drag cards or Organization groups into this zone on the canvas.
+                      </div>
+                    ) : (
+                      <div className="space-y-1 max-h-48 overflow-y-auto">
+                        {insideNodes.map((n) => {
+                          const nInfo = resolveNode(n);
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedZoneId(null);
+                                focusNode(n.id);
+                              }}
+                              className="w-full rounded-sm border border-ink/20 bg-parchment px-2 py-1 text-left hover:border-oxblood/60 flex items-center justify-between gap-1.5"
+                            >
+                              <span className="font-display text-[0.7rem] text-ink truncate">
+                                {nInfo.title}
+                              </span>
+                              <span className="text-[0.58rem] uppercase text-ink-faded shrink-0">
+                                {n.isGroup ? `Group (${n.memberIds?.length ?? 0})` : nInfo.badge}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Connections attached to this Zone */}
+                  <div className="border-t border-ink/15 pt-2 space-y-1.5">
+                    <div className="font-display text-[0.65rem] uppercase tracking-wider text-oxblood-deep">
+                      Connections ({zoneEdges.length})
+                    </div>
+                    {zoneEdges.length === 0 ? (
+                      <p className="text-[0.68rem] italic text-ink-faded">No connections yet.</p>
+                    ) : (
+                      <div className="space-y-1">
+                        {zoneEdges.map((edge) => {
+                          const otherId =
+                            edge.fromNodeId === selectedZone.id ? edge.toNodeId : edge.fromNodeId;
+                          const otherTitle = resolveEndpointTitle(otherId);
+                          return (
+                            <div
+                              key={edge.id}
+                              className={cn(
+                                'rounded-sm border border-ink/20 bg-parchment px-2 py-1 flex items-center justify-between gap-1',
+                                edge.old && 'opacity-60',
+                              )}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => focusNode(otherId)}
+                                className="text-left min-w-0 flex-1 hover:text-oxblood-deep"
+                              >
+                                <div className="font-display text-[0.72rem] truncate">
+                                  {otherTitle}
+                                </div>
+                                {edge.label && (
+                                  <div className="text-[0.62rem] text-ink-faded truncate">
+                                    {edge.label} {edge.old ? '(Old)' : ''}
+                                  </div>
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEdgeId(edge.id);
+                                  setSelectedZoneId(null);
+                                }}
+                                className="text-[0.62rem] text-oxblood-deep hover:underline shrink-0"
+                              >
+                                {sheetEditMode ? 'Edit' : 'View'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
             {massEditEdgeIds && massEditEdgeIds.length > 0 && (() => {
               const idSet = new Set(massEditEdgeIds);
               const batchEdges = activeBoard.edges.filter((e) => idSet.has(e.id));
               if (batchEdges.length === 0) return null;
               const sample = batchEdges[0];
-              const toNode = nodeMap.get(sample.toNodeId);
-              const toTitle = toNode ? resolveNode(toNode).title : 'Target';
+              const toTitle = resolveEndpointTitle(sample.toNodeId);
 
               const patchAllEdges = (patch: Partial<InvestigationBoardEdge>) => {
                 updateActiveBoard((b) => ({
@@ -5541,6 +6610,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                       {selectedNode.kind === 'custom' && (
                         <>
                           <Input
+                            key={selectedNode.id}
+                            autoFocus={Boolean(selectedNode.isPin && !selectedNode.title)}
                             value={selectedNode.title ?? ''}
                             onChange={(e) =>
                               updateActiveBoard((b) => ({
@@ -5550,9 +6621,40 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                                 ),
                               }))
                             }
-                            placeholder="Card title"
+                            placeholder={selectedNode.isPin ? 'Cork pin label (optional)' : 'Card title'}
                             className="h-7 text-xs bg-parchment"
                           />
+                          {selectedNode.isPin && (
+                            <div className="space-y-1">
+                              <span className="text-[0.62rem] uppercase text-ink-faded font-display">
+                                Pin Color
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {(Object.keys(EDGE_COLORS) as InvestigationEdgeColor[]).map((ck) => (
+                                  <button
+                                    key={ck}
+                                    type="button"
+                                    onClick={() =>
+                                      updateActiveBoard((b) => ({
+                                        ...b,
+                                        nodes: b.nodes.map((n) =>
+                                          n.id === selectedNode.id ? { ...n, color: ck } : n,
+                                        ),
+                                      }))
+                                    }
+                                    title={EDGE_COLORS[ck].label}
+                                    className={cn(
+                                      'h-5 w-5 rounded-full border-2 transition-transform',
+                                      (selectedNode.color ?? 'oxblood') === ck
+                                        ? 'border-ink scale-110'
+                                        : 'border-parchment-light',
+                                    )}
+                                    style={{ backgroundColor: EDGE_COLORS[ck].dot }}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           <Input
                             value={selectedNode.subtitle ?? ''}
                             onChange={(e) =>
@@ -5786,9 +6888,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                         {nodeEdges.map((edge) => {
                           const otherId =
                             edge.fromNodeId === selectedNode.id ? edge.toNodeId : edge.fromNodeId;
-                          const other = nodeMap.get(otherId);
-                          if (!other) return null;
-                          const otherInfo = resolveNode(other);
+                          if (!nodeMap.has(otherId) && !zoneMap.has(otherId)) return null;
+                          const otherTitle = resolveEndpointTitle(otherId);
                           return (
                             <div
                               key={edge.id}
@@ -5803,7 +6904,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                                 className="text-left min-w-0 flex-1 hover:text-oxblood-deep"
                               >
                                 <div className="font-display text-[0.72rem] truncate">
-                                  {otherInfo.title}
+                                  {otherTitle}
                                 </div>
                                 {edge.label && (
                                   <div className="text-[0.62rem] text-ink-faded truncate">
@@ -5853,10 +6954,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
             })()}
 
             {selectedEdge && (() => {
-              const fromNode = nodeMap.get(selectedEdge.fromNodeId);
-              const toNode = nodeMap.get(selectedEdge.toNodeId);
-              const fromTitle = fromNode ? resolveNode(fromNode).title : 'Unknown';
-              const toTitle = toNode ? resolveNode(toNode).title : 'Unknown';
+              const fromTitle = resolveEndpointTitle(selectedEdge.fromNodeId);
+              const toTitle = resolveEndpointTitle(selectedEdge.toNodeId);
 
               const patchEdge = (patch: Partial<InvestigationBoardEdge>) => {
                 updateActiveBoard((b) => ({

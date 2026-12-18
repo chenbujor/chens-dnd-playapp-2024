@@ -486,6 +486,8 @@ export interface InvestigationBoardNode {
   deckOffsets?: Record<string, { dx: number; dy: number }>;
   /** Internal flag: true when a Deck was temporarily converted to a Group while nested inside an outer Deck */
   wasDeckBeforeNesting?: boolean;
+  /** Compact corkboard pushpin / waypoint (no full card body, just pin + optional short label) */
+  isPin?: boolean;
   /** Optional accent color */
   color?: InvestigationEdgeColor;
 }
@@ -511,6 +513,22 @@ export interface InvestigationBoardEdge {
   attachedRefs?: InvestigationEdgeAttachment[];
 }
 
+export interface InvestigationBoardZone {
+  id: string;
+  title: string;
+  subtitle?: string;
+  notes?: string;
+  /** Optional link to a synced Place/Org entry in notesData.orgsAndStuff */
+  refOrgId?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: InvestigationEdgeColor;
+  hidden?: boolean;
+  old?: boolean;
+}
+
 export interface InvestigationBoard {
   id: string;
   name: string;
@@ -520,6 +538,8 @@ export interface InvestigationBoard {
   backgroundScale?: number;
   nodes: InvestigationBoardNode[];
   edges: InvestigationBoardEdge[];
+  /** Spatial backdrop zones/regions (e.g. Cities, Districts, Taverns) placed beneath cards & groups */
+  zones?: InvestigationBoardZone[];
   viewport?: { x: number; y: number; zoom: number };
 }
 
