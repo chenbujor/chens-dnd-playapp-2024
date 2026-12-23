@@ -4735,9 +4735,37 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                           {members.length} stacked {members.length === 1 ? 'member' : 'members'} (collapsed)
                         </div>
                       ) : members.length === 0 ? (
-                        <div className="rounded-sm border border-dashed border-ink/30 py-3 text-center text-[0.65rem] italic text-ink-faded">
-                          {sheetEditMode ? 'Drop cards here to stack' : 'Empty group'}
-                        </div>
+                        info.notes?.trim() || info.imageUrl ? (
+                          <div className="space-y-1.5 px-0.5 py-0.5">
+                            {info.imageUrl && (
+                              <img
+                                src={info.imageUrl}
+                                alt={info.title}
+                                draggable={false}
+                                className="w-full max-h-24 object-cover rounded-sm border border-ink/20"
+                              />
+                            )}
+                            {info.notes?.trim() && (
+                              <p
+                                className={cn(
+                                  'text-[0.68rem] text-ink-faded leading-snug whitespace-pre-wrap',
+                                  !isSelected && 'line-clamp-3',
+                                )}
+                              >
+                                {info.notes}
+                              </p>
+                            )}
+                            {sheetEditMode && (
+                              <div className="rounded-sm border border-dashed border-ink/25 py-1 text-center text-[0.58rem] italic text-ink-faded">
+                                Drop cards here to stack
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <div className="rounded-sm border border-dashed border-ink/30 py-3 text-center text-[0.65rem] italic text-ink-faded">
+                            {sheetEditMode ? 'Drop cards here to stack' : 'Empty group'}
+                          </div>
+                        )
                       ) : (
                         <div className="flex flex-col" style={{ gap: MEMBER_GAP }}>
                           {(() => {
@@ -4991,12 +5019,25 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                                       )}
                                     >
                                       {subMembers.length === 0 ? (
-                                        <div
-                                          style={{ height: 28 }}
-                                          className="rounded-sm border border-dashed border-ink/30 flex items-center justify-center text-[0.6rem] italic text-ink-faded"
-                                        >
-                                          {sheetEditMode ? 'Drop cards here' : 'Empty group'}
-                                        </div>
+                                        mInfo.notes?.trim() ? (
+                                          <div className="space-y-1 px-1 py-0.5">
+                                            <p className="text-[0.64rem] text-ink-faded leading-snug whitespace-pre-wrap line-clamp-4">
+                                              {mInfo.notes}
+                                            </p>
+                                            {sheetEditMode && (
+                                              <div className="rounded-sm border border-dashed border-ink/25 py-0.5 text-center text-[0.56rem] italic text-ink-faded">
+                                                Drop cards here
+                                              </div>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <div
+                                            style={{ height: 28 }}
+                                            className="rounded-sm border border-dashed border-ink/30 flex items-center justify-center text-[0.6rem] italic text-ink-faded"
+                                          >
+                                            {sheetEditMode ? 'Drop cards here' : 'Empty group'}
+                                          </div>
+                                        )
                                       ) : (
                                         <div className="flex flex-col" style={{ gap: MEMBER_GAP }}>
                                           {subMembers.map((sub, subIdx) =>
