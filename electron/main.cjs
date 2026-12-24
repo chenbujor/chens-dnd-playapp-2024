@@ -135,6 +135,12 @@ function createWindow() {
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
 
+    if ((input.alt && !input.control && !input.meta && input.key === 'Enter') || input.key === 'F11') {
+      event.preventDefault();
+      win.setFullScreen(!win.isFullScreen());
+      return;
+    }
+
     if (input.key === 'F5' || ((input.control || input.meta) && input.key.toLowerCase() === 'r')) {
       event.preventDefault();
       handleSmartReload();
