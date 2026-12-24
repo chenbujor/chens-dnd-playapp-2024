@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Character, AbilityKey, ResetType, InventoryItem } from '@/lib/types';
 import { useAppStore, applyBackgroundEquipmentAndTools } from '@/lib/store';
 import { WEAPON_MASTERIES } from '@/lib/srd';
@@ -53,6 +53,29 @@ const COIN_KEYS = [
   { key: 'pp', label: 'PP', title: 'Platinum Pieces' },
 ] as const;
 
+function useResponsiveColumns() {
+  const read = () => {
+    if (typeof window === 'undefined') return { gearCols: 3, weaponCols: 2 };
+    const w = window.innerWidth;
+    return {
+      gearCols: w >= 1024 ? 3 : w >= 640 ? 2 : 1,
+      weaponCols: w >= 768 ? 2 : 1,
+    };
+  };
+  const [cols, setCols] = useState(read);
+  useEffect(() => {
+    const onResize = () => {
+      const next = read();
+      setCols((prev) =>
+        prev.gearCols === next.gearCols && prev.weaponCols === next.weaponCols ? prev : next,
+      );
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  return cols;
+}
+
 export const EquipmentView = ({ character: c, derived: d }: Props) => {
   const updateCharacter = useAppStore((s) => s.updateCharacter);
   const removeInventory = useAppStore((s) => s.removeInventory);
@@ -68,6 +91,7 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
   const [bgPickerOpen, setBgPickerOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [editingItemId, setEditingItemId] = useState<string | null>(null);
+  const { gearCols, weaponCols } = useResponsiveColumns();
   const { isHidden, hidePanel, unhidePanel, showAll, hiddenList } = useHiddenPanels(c, 'equipment');
   const sectionOrder = useSectionOrder<EquipSection>(
     c,
@@ -436,7 +460,11 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                 </p>
               ) : (
                 <div className="grid gap-2 md:grid-cols-2 items-start">
-                  {weaponItems.map((it) => {
+                  {Array.from({ length: weaponCols }, (_, colIdx) => (
+                    <div key={`wcol-${colIdx}`} className="flex flex-col gap-2 min-w-0">
+                      {weaponItems
+                        .filter((_, idx) => idx % weaponCols === colIdx)
+                        .map((it) => {
                     const w = it.weapon!;
                     const weaponKey = `weapon:${it.id}`;
                     const isCollapsed = collapsedIds.has(weaponKey);
@@ -762,6 +790,8 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                       </div>
                     );
                   })}
+                    </div>
+                  ))}
                 </div>
               )}
             </>
@@ -831,7 +861,11 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                 </p>
               ) : (
                 <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3 items-start">
-                  {allGearItems.map((i) => {
+                  {Array.from({ length: gearCols }, (_, colIdx) => (
+                    <div key={`gcol-${colIdx}`} className="flex flex-col gap-1.5 min-w-0">
+                      {allGearItems
+                        .filter((_, idx) => idx % gearCols === colIdx)
+                        .map((i) => {
                     const gearKey = `item:${i.id}`;
                     const isCollapsed = collapsedIds.has(gearKey);
                     const isEditing = editingItemId === gearKey;
@@ -1133,6 +1167,8 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                       </div>
                     );
                   })}
+                    </div>
+                  ))}
                 </div>
               )}
             </>
