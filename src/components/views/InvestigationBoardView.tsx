@@ -435,6 +435,23 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     carriedNodeIds: string[];
     carriedZoneIds: string[];
   } | null>(null);
+  const edgeLabelDragRef = useRef<{
+    edgeId: string;
+    ax: number;
+    ay: number;
+    cx: number;
+    cy: number;
+    bx: number;
+    by: number;
+    curved: boolean;
+    startClientX: number;
+    startClientY: number;
+    moved: boolean;
+  } | null>(null);
+  const [draggingEdgeLabel, setDraggingEdgeLabel] = useState<{
+    edgeId: string;
+    t: number;
+  } | null>(null);
   const [hoverGroupId, setHoverGroupId] = useState<string | null>(null);
   const [hoverDeckId, setHoverDeckId] = useState<string | null>(null);
   const [draggingDeckCardId, setDraggingDeckCardId] = useState<string | null>(null);
@@ -448,7 +465,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     idx: number;
   } | null>(null);
 
-  // Cancel connecting & selection tools when leaving Edit Mode
+  // Cancel edit-only tools when leaving Edit Mode (keep Move/Box/Lasso selection usable in Play Mode!)
   useEffect(() => {
     if (!sheetEditMode) {
       setConnectingFromId(null);
@@ -457,10 +474,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       setShowPinTray(false);
       setShowMapConfig(false);
       setRenamingBoard(false);
-      setToolMode('pan');
-      setSelectedNodeIds(new Set());
-      setBoxSelect(null);
-      setLassoPoints(null);
     }
   }, [sheetEditMode]);
 
@@ -1363,8 +1376,8 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       return;
     }
 
-    // Box or Lasso selection on left-click in Edit Mode
-    if (sheetEditMode && e.button === 0 && (toolMode === 'box' || toolMode === 'lasso') && el) {
+    // Box or Lasso selection on left-click (usable in both Play Mode & Edit Mode)
+    if (e.button === 0 && (toolMode === 'box' || toolMode === 'lasso') && el) {
       const rect = el.getBoundingClientRect();
       const wx = (e.clientX - rect.left - viewport.x) / viewport.zoom;
       const wy = (e.clientY - rect.top - viewport.y) / viewport.zoom;
@@ -1431,6 +1444,39 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         if (last && Math.hypot(wx - last.x, wy - last.y) < 6) return prev;
         return [...prev, { x: wx, y: wy }];
       });
+      return;
+    }
+
+    if (edgeLabelDragRef.current && el) {
+      const ld = edgeLabelDragRef.current;
+      if (Math.hypot(e.clientX - ld.startClientX, e.clientY - ld.startClientY) > 3) {
+        ld.moved = true;
+      }
+      const rect = el.getBoundingClientRect();
+      const wx = (e.clientX - rect.left - viewport.x) / viewport.zoom;
+      const wy = (e.clientY - rect.top - viewport.y) / viewport.zoom;
+      let bestT = 0.5;
+      if (!ld.curved) {
+        const vx = ld.bx - ld.ax;
+        const vy = ld.by - ld.ay;
+        const denom = vx * vx + vy * vy;
+        bestT = denom > 1e-4 ? ((wx - ld.ax) * vx + (wy - ld.ay) * vy) / denom : 0.5;
+        bestT = Math.max(0.1, Math.min(0.9, bestT));
+      } else {
+        let bestDist = Infinity;
+        for (let i = 10; i <= 90; i += 2) {
+          const t = i / 100;
+          const omt = 1 - t;
+          const px = omt * omt * ld.ax + 2 * omt * t * ld.cx + t * t * ld.bx;
+          const py = omt * omt * ld.ay + 2 * omt * t * ld.cy + t * t * ld.by;
+          const d2 = (wx - px) * (wx - px) + (wy - py) * (wy - py);
+          if (d2 < bestDist) {
+            bestDist = d2;
+            bestT = t;
+          }
+        }
+      }
+      setDraggingEdgeLabel({ edgeId: ld.edgeId, t: Math.round(bestT * 100) / 100 });
       return;
     }
 
@@ -1602,6 +1648,23 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
         setSelectedNodeIds(new Set());
         setSelectedNodeId(null);
         setSelectedEdgeId(null);
+      }
+      return;
+    }
+
+    if (edgeLabelDragRef.current) {
+      const ld = edgeLabelDragRef.current;
+      edgeLabelDragRef.current = null;
+      const finalLabel = draggingEdgeLabel;
+      setDraggingEdgeLabel(null);
+      if (ld.moved && finalLabel) {
+        justDraggedNodeRef.current = true;
+        updateActiveBoard((b) => ({
+          ...b,
+          edges: b.edges.map((ed) =>
+            ed.id === ld.edgeId ? { ...ed, labelPos: finalLabel.t } : ed,
+          ),
+        }));
       }
       return;
     }
@@ -1845,7 +1908,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       return;
     }
     const isMultiClick =
-      (e.shiftKey || (sheetEditMode && (toolMode === 'box' || toolMode === 'lasso'))) &&
+      (e.shiftKey || toolMode === 'box' || toolMode === 'lasso') &&
       !memberToGroup.has(nodeId);
     if (isMultiClick) {
       setSelectedNodeIds((prev) => {
@@ -3329,8 +3392,54 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           )}
         </div>
 
-        {/* Right: Search / Jump, Zoom, Fit, Minimap */}
+        {/* Right: Move/Box/Lasso Select, Search / Jump, Zoom, Fit, Minimap */}
         <div className="flex flex-wrap items-center gap-1.5">
+          {/* Select Tool: Move/Pan, Box Select, Lasso Select (usable in Play & Edit Mode) */}
+          <div
+            className="inline-flex items-center rounded-sm border border-ink/30 bg-parchment p-0.5 text-[0.68rem] font-display"
+            title="Select tool: Move/Pan, Box Select, or Lasso Select (Shift+Click toggles individual cards)"
+          >
+            <button
+              type="button"
+              onClick={() => setToolMode('pan')}
+              className={cn(
+                'rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1 transition-colors',
+                toolMode === 'pan'
+                  ? 'bg-oxblood text-primary-foreground font-semibold'
+                  : 'text-ink-faded hover:text-ink',
+              )}
+              title="Move & Pan (Shift+Click to multi-select)"
+            >
+              <MousePointer className="h-3 w-3" /> Move
+            </button>
+            <button
+              type="button"
+              onClick={() => setToolMode('box')}
+              className={cn(
+                'rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1 transition-colors',
+                toolMode === 'box'
+                  ? 'bg-oxblood text-primary-foreground font-semibold'
+                  : 'text-ink-faded hover:text-ink',
+              )}
+              title="Drag a rectangle to select multiple cards"
+            >
+              <Square className="h-3 w-3" /> Box
+            </button>
+            <button
+              type="button"
+              onClick={() => setToolMode('lasso')}
+              className={cn(
+                'rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1 transition-colors',
+                toolMode === 'lasso'
+                  ? 'bg-oxblood text-primary-foreground font-semibold'
+                  : 'text-ink-faded hover:text-ink',
+              )}
+              title="Draw a freehand lasso to select multiple cards"
+            >
+              <PenTool className="h-3 w-3" /> Lasso
+            </button>
+          </div>
+
           <div className="relative">
             <Search className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 h-3 w-3 text-ink-faded" />
             <Input
@@ -3547,52 +3656,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           >
             <Undo2 className="h-3.5 w-3.5" /> Undo
           </Button>
-          <div className="h-4 w-px bg-ink/20 mx-0.5" />
-          {/* Select Tool: Pan/Move, Box Select, Lasso Select */}
-          <div
-            className="inline-flex items-center rounded-sm border border-ink/30 bg-parchment-light p-0.5 text-[0.68rem] font-display"
-            title="Select tool: Move/Pan, Box Select, or Lasso Select (Shift+Click toggles individual cards)"
-          >
-            <button
-              type="button"
-              onClick={() => setToolMode('pan')}
-              className={cn(
-                'rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1 transition-colors',
-                toolMode === 'pan'
-                  ? 'bg-oxblood text-primary-foreground font-semibold'
-                  : 'text-ink-faded hover:text-ink',
-              )}
-              title="Move & Pan (Shift+Click to multi-select)"
-            >
-              <MousePointer className="h-3 w-3" /> Move
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode('box')}
-              className={cn(
-                'rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1 transition-colors',
-                toolMode === 'box'
-                  ? 'bg-oxblood text-primary-foreground font-semibold'
-                  : 'text-ink-faded hover:text-ink',
-              )}
-              title="Drag a rectangle to select multiple cards"
-            >
-              <Square className="h-3 w-3" /> Box
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode('lasso')}
-              className={cn(
-                'rounded-sm px-1.5 py-0.5 inline-flex items-center gap-1 transition-colors',
-                toolMode === 'lasso'
-                  ? 'bg-oxblood text-primary-foreground font-semibold'
-                  : 'text-ink-faded hover:text-ink',
-              )}
-              title="Draw a freehand lasso to select multiple cards"
-            >
-              <PenTool className="h-3 w-3" /> Lasso
-            </button>
-          </div>
         </div>
       )}
 
@@ -4070,7 +4133,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
           onDrop={handleCanvasDrop}
           className={cn(
             'relative flex-1 overflow-hidden select-none touch-none bg-parchment',
-            connectingFromId || (sheetEditMode && (toolMode === 'box' || toolMode === 'lasso'))
+            connectingFromId || toolMode === 'box' || toolMode === 'lasso'
               ? 'cursor-crosshair'
               : panDragRef.current
               ? 'cursor-grabbing'
@@ -5119,9 +5182,20 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                     ? `M ${a.x} ${a.y} L ${b.x} ${b.y}`
                     : `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
 
-                // Exact curve midpoint at t = 0.5
-                const midX = curveOffset === 0 ? (a.x + b.x) / 2 : 0.25 * a.x + 0.5 * cx + 0.25 * b.x;
-                const midY = curveOffset === 0 ? (a.y + b.y) / 2 : 0.25 * a.y + 0.5 * cy + 0.25 * b.y;
+                // Label position along the line/curve (default 0.5 midpoint, slideable 0.1..0.9)
+                const labelT =
+                  draggingEdgeLabel?.edgeId === edge.id
+                    ? draggingEdgeLabel.t
+                    : Math.max(0.1, Math.min(0.9, edge.labelPos ?? 0.5));
+                const omt = 1 - labelT;
+                const midX =
+                  curveOffset === 0
+                    ? a.x + (b.x - a.x) * labelT
+                    : omt * omt * a.x + 2 * omt * labelT * cx + labelT * labelT * b.x;
+                const midY =
+                  curveOffset === 0
+                    ? a.y + (b.y - a.y) * labelT
+                    : omt * omt * a.y + 2 * omt * labelT * cy + labelT * labelT * b.y;
                 const angleRad = Math.atan2(b.y - a.y, b.x - a.x);
                 let angleDeg = (angleRad * 180) / Math.PI;
                 if (angleDeg > 90 || angleDeg < -90) angleDeg += 180;
@@ -5170,21 +5244,62 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                     <circle cx={a.x} cy={a.y} r={3.2} fill={palette.stroke} className="pointer-events-none" />
                     <circle cx={b.x} cy={b.y} r={3.2} fill={palette.stroke} className="pointer-events-none" />
 
-                    {/* Midpoint label pill */}
+                    {/* Slideable label pill along the connection line */}
                     {edge.label && (
                       <g
                         transform={`translate(${midX}, ${midY}) rotate(${curveOffset === 0 && Math.abs(angleDeg) < 35 ? angleDeg : 0})`}
-                        className="pointer-events-auto cursor-pointer"
+                        className={cn(
+                          'pointer-events-auto',
+                          sheetEditMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
+                        )}
                         onMouseEnter={() => setHoveredEdgeId(edge.id)}
                         onMouseLeave={() => setHoveredEdgeId((cur) => (cur === edge.id ? null : cur))}
-                        onPointerDown={(e) => e.stopPropagation()}
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          if (sheetEditMode && e.button === 0) {
+                            edgeLabelDragRef.current = {
+                              edgeId: edge.id,
+                              ax: a.x,
+                              ay: a.y,
+                              cx,
+                              cy,
+                              bx: b.x,
+                              by: b.y,
+                              curved: curveOffset !== 0,
+                              startClientX: e.clientX,
+                              startClientY: e.clientY,
+                              moved: false,
+                            };
+                            canvasRef.current?.setPointerCapture(e.pointerId);
+                          }
+                        }}
+                        onDoubleClick={(e) => {
+                          if (!sheetEditMode) return;
+                          e.stopPropagation();
+                          updateActiveBoard((b) => ({
+                            ...b,
+                            edges: b.edges.map((ed) =>
+                              ed.id === edge.id ? { ...ed, labelPos: 0.5 } : ed,
+                            ),
+                          }));
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (justDraggedNodeRef.current) {
+                            justDraggedNodeRef.current = false;
+                            return;
+                          }
                           setSelectedEdgeId(edge.id);
                           setSelectedNodeId(null);
+                          setSelectedZoneId(null);
                           setInspectedAttachment(null);
                         }}
                       >
+                        <title>
+                          {sheetEditMode
+                            ? 'Drag along the line to slide label · Double-click to re-center'
+                            : edge.label}
+                        </title>
                         <rect
                           x={-(Math.max(44, edge.label.length * 6.2 + 14)) / 2}
                           y={-10}

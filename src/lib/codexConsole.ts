@@ -115,7 +115,7 @@ const KEYS_BOARD_NODE = new Set([
   'id', 'kind', 'name', 'title', 'subtitle', 'notes', 'x', 'y', 'isGroup', 'groupName', 'isDeck', 'deckName', 'isPin', 'color', 'hidden', 'old',
 ]);
 const KEYS_BOARD_EDGE = new Set([
-  'id', 'from', 'to', 'label', 'color', 'style', 'arrow', 'old', 'hidden', 'attachments',
+  'id', 'from', 'to', 'label', 'labelPos', 'color', 'style', 'arrow', 'old', 'hidden', 'attachments',
 ]);
 const KEYS_BOARD_ZONE = new Set([
   'id', 'title', 'name', 'subtitle', 'notes', 'orgName', 'x', 'y', 'width', 'height', 'color', 'old', 'hidden',
@@ -2581,6 +2581,10 @@ export function executeCodexPlan(
             fromNodeId: fromId,
             toNodeId: toId,
             label: typeof data.label === 'string' ? data.label : undefined,
+            labelPos:
+              typeof data.labelPos === 'number'
+                ? Math.max(0.1, Math.min(0.9, data.labelPos))
+                : undefined,
             color:
               data.color === 'oxblood' ||
               data.color === 'royal' ||

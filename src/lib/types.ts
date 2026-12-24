@@ -502,6 +502,8 @@ export interface InvestigationBoardEdge {
   fromNodeId: string;
   toNodeId: string;
   label?: string;
+  /** Position of the label along the connection line (0.1 to 0.9, default 0.5 midpoint) */
+  labelPos?: number;
   color?: InvestigationEdgeColor;
   style?: 'solid' | 'dashed';
   arrow?: 'none' | 'to' | 'both';
