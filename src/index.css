@@ -69,6 +69,16 @@
 
     --gradient-parchment: linear-gradient(180deg, hsl(40 45% 93%), hsl(36 32% 84%));
     --gradient-aged: radial-gradient(ellipse at top, hsl(40 50% 92%), hsl(34 30% 80%));
+    --body-bg-image:
+      radial-gradient(circle at 20% 10%, hsl(34 30% 80% / 0.6) 0, transparent 40%),
+      radial-gradient(circle at 80% 80%, hsl(34 30% 76% / 0.5) 0, transparent 45%),
+      radial-gradient(circle at 50% 50%, hsl(40 45% 92% / 0.3) 0, transparent 60%);
+
+    --app-wallpaper-image: none;
+    --app-wallpaper-size: auto;
+    --app-wallpaper-repeat: repeat;
+    --app-wallpaper-position: top left;
+    --app-wallpaper-opacity: 0;
 
     --sidebar-background: 36 35% 84%;
     --sidebar-foreground: 28 40% 18%;
@@ -78,6 +88,243 @@
     --sidebar-accent-foreground: 28 40% 18%;
     --sidebar-border: 30 30% 60%;
     --sidebar-ring: 354 55% 28%;
+  }
+
+  /* Emerald Feywild — soft moss vellum, deep sylvan green & sunlit amber */
+  [data-theme='emerald-feywild'] {
+    --background: 118 20% 87%;
+    --foreground: 145 32% 13%;
+    --card: 115 24% 92%;
+    --card-foreground: 145 32% 13%;
+    --popover: 115 28% 95%;
+    --popover-foreground: 145 32% 13%;
+    --primary: 148 50% 24%;
+    --primary-foreground: 115 30% 96%;
+    --secondary: 110 22% 78%;
+    --secondary-foreground: 145 32% 16%;
+    --muted: 115 16% 81%;
+    --muted-foreground: 145 18% 33%;
+    --accent: 38 68% 45%;
+    --accent-foreground: 145 35% 12%;
+    --destructive: 0 65% 38%;
+    --destructive-foreground: 40 50% 95%;
+    --border: 132 18% 58%;
+    --input: 118 22% 78%;
+    --ring: 148 50% 24%;
+
+    --ink: 148 45% 8%;
+    --ink-faded: 145 25% 22%;
+    --parchment: 118 20% 87%;
+    --parchment-light: 115 26% 93%;
+    --parchment-dark: 120 18% 76%;
+    --gold: 38 68% 42%;
+    --gold-light: 42 75% 62%;
+    --oxblood: 148 50% 26%;
+    --oxblood-deep: 150 56% 20%;
+    --forest: 148 52% 24%;
+    --royal: 204 52% 32%;
+
+    --shadow-parchment: 0 2px 0 hsl(132 20% 52% / 0.4), 0 8px 20px -8px hsl(145 35% 15% / 0.28);
+    --shadow-card: 0 1px 2px hsl(145 35% 15% / 0.14), 0 4px 12px -4px hsl(145 35% 15% / 0.2);
+    --gradient-parchment: linear-gradient(180deg, hsl(115 26% 93%), hsl(120 20% 84%));
+    --gradient-aged: radial-gradient(ellipse at top, hsl(115 28% 92%), hsl(122 18% 80%));
+    --body-bg-image:
+      radial-gradient(circle at 20% 10%, hsl(135 28% 76% / 0.55) 0, transparent 42%),
+      radial-gradient(circle at 82% 82%, hsl(42 45% 78% / 0.45) 0, transparent 48%),
+      radial-gradient(circle at 50% 50%, hsl(115 28% 92% / 0.35) 0, transparent 60%);
+  }
+
+  /* Astral Grimoire — pale lilac vellum, imperial plum & burnished gold */
+  [data-theme='astral-grimoire'] {
+    --background: 266 24% 90%;
+    --foreground: 268 38% 15%;
+    --card: 266 30% 94%;
+    --card-foreground: 268 38% 15%;
+    --popover: 266 35% 96%;
+    --popover-foreground: 268 38% 15%;
+    --primary: 278 52% 31%;
+    --primary-foreground: 270 40% 96%;
+    --secondary: 265 26% 82%;
+    --secondary-foreground: 268 38% 18%;
+    --muted: 265 20% 84%;
+    --muted-foreground: 268 20% 36%;
+    --accent: 40 68% 46%;
+    --accent-foreground: 268 38% 14%;
+    --destructive: 354 65% 40%;
+    --destructive-foreground: 40 50% 95%;
+    --border: 268 20% 62%;
+    --input: 266 24% 82%;
+    --ring: 278 52% 31%;
+
+    --ink: 270 48% 10%;
+    --ink-faded: 268 26% 26%;
+    --parchment: 266 24% 90%;
+    --parchment-light: 266 32% 95%;
+    --parchment-dark: 266 20% 80%;
+    --gold: 40 68% 43%;
+    --gold-light: 44 76% 64%;
+    --oxblood: 278 52% 32%;
+    --oxblood-deep: 280 58% 24%;
+    --forest: 152 38% 28%;
+    --royal: 224 55% 36%;
+
+    --shadow-parchment: 0 2px 0 hsl(268 22% 56% / 0.38), 0 8px 20px -8px hsl(270 40% 18% / 0.26);
+    --shadow-card: 0 1px 2px hsl(270 40% 18% / 0.14), 0 4px 12px -4px hsl(270 40% 18% / 0.2);
+    --gradient-parchment: linear-gradient(180deg, hsl(266 32% 95%), hsl(266 22% 86%));
+    --gradient-aged: radial-gradient(ellipse at top, hsl(266 34% 94%), hsl(266 22% 83%));
+    --body-bg-image:
+      radial-gradient(circle at 18% 12%, hsl(278 36% 80% / 0.5) 0, transparent 42%),
+      radial-gradient(circle at 82% 84%, hsl(42 50% 82% / 0.42) 0, transparent 46%);
+  }
+
+  /* Midnight Arcane — deep astral indigo dark theme with starlight gold */
+  [data-theme='midnight-arcane'] {
+    --background: 224 38% 11%;
+    --foreground: 42 32% 90%;
+    --card: 224 34% 15%;
+    --card-foreground: 42 32% 90%;
+    --popover: 224 34% 16%;
+    --popover-foreground: 42 32% 90%;
+    --primary: 40 68% 52%;
+    --primary-foreground: 224 42% 10%;
+    --secondary: 224 28% 22%;
+    --secondary-foreground: 42 30% 88%;
+    --muted: 224 26% 20%;
+    --muted-foreground: 220 20% 68%;
+    --accent: 40 72% 54%;
+    --accent-foreground: 224 42% 10%;
+    --destructive: 0 70% 54%;
+    --destructive-foreground: 40 40% 96%;
+    --border: 222 26% 29%;
+    --input: 224 28% 22%;
+    --ring: 40 68% 52%;
+
+    --ink: 42 34% 92%;
+    --ink-faded: 220 22% 72%;
+    --parchment: 224 34% 13%;
+    --parchment-light: 224 32% 17%;
+    --parchment-dark: 224 38% 9%;
+    --gold: 40 74% 56%;
+    --gold-light: 44 82% 70%;
+    --oxblood: 40 70% 52%;
+    --oxblood-deep: 42 78% 64%;
+    --forest: 152 48% 52%;
+    --royal: 215 80% 66%;
+
+    --src-class: 215 80% 68%;
+    --src-species: 152 52% 56%;
+    --src-feat: 275 68% 72%;
+    --src-item: 40 78% 62%;
+    --src-custom: 350 72% 66%;
+
+    --shadow-parchment: 0 2px 0 hsl(224 45% 5% / 0.7), 0 10px 26px -8px hsl(224 60% 4% / 0.65);
+    --shadow-card: 0 1px 3px hsl(224 60% 4% / 0.45), 0 6px 16px -6px hsl(224 60% 4% / 0.5);
+    --shadow-inset: inset 0 1px 3px hsl(224 60% 4% / 0.5);
+    --gradient-parchment: linear-gradient(180deg, hsl(224 32% 18%), hsl(224 36% 13%));
+    --gradient-aged: radial-gradient(ellipse at top, hsl(224 34% 19%), hsl(224 38% 11%));
+    --body-bg-image:
+      radial-gradient(circle at 20% 10%, hsl(250 55% 24% / 0.45) 0, transparent 45%),
+      radial-gradient(circle at 80% 85%, hsl(210 65% 22% / 0.4) 0, transparent 48%);
+  }
+
+  /* Crimson Dungeon — dark basalt stone with ember crimson & antique brass */
+  [data-theme='crimson-dungeon'] {
+    --background: 345 14% 10%;
+    --foreground: 36 28% 90%;
+    --card: 345 14% 14%;
+    --card-foreground: 36 28% 90%;
+    --popover: 345 14% 15%;
+    --popover-foreground: 36 28% 90%;
+    --primary: 354 62% 48%;
+    --primary-foreground: 40 40% 96%;
+    --secondary: 345 14% 21%;
+    --secondary-foreground: 36 26% 88%;
+    --muted: 345 12% 19%;
+    --muted-foreground: 30 14% 66%;
+    --accent: 36 68% 52%;
+    --accent-foreground: 345 20% 10%;
+    --destructive: 0 74% 55%;
+    --destructive-foreground: 40 40% 96%;
+    --border: 345 14% 28%;
+    --input: 345 14% 20%;
+    --ring: 354 62% 48%;
+
+    --ink: 36 30% 92%;
+    --ink-faded: 30 16% 70%;
+    --parchment: 345 14% 12%;
+    --parchment-light: 345 14% 16%;
+    --parchment-dark: 345 16% 8%;
+    --gold: 36 70% 54%;
+    --gold-light: 40 78% 68%;
+    --oxblood: 354 62% 50%;
+    --oxblood-deep: 354 74% 64%;
+    --forest: 145 45% 50%;
+    --royal: 215 72% 66%;
+
+    --src-class: 215 74% 68%;
+    --src-species: 145 48% 54%;
+    --src-feat: 280 62% 72%;
+    --src-item: 36 74% 60%;
+    --src-custom: 354 74% 66%;
+
+    --shadow-parchment: 0 2px 0 hsl(345 30% 4% / 0.75), 0 10px 26px -8px hsl(345 40% 3% / 0.7);
+    --shadow-card: 0 1px 3px hsl(345 40% 3% / 0.5), 0 6px 16px -6px hsl(345 40% 3% / 0.55);
+    --shadow-inset: inset 0 1px 3px hsl(345 40% 3% / 0.55);
+    --gradient-parchment: linear-gradient(180deg, hsl(345 14% 17%), hsl(345 14% 12%));
+    --gradient-aged: radial-gradient(ellipse at top, hsl(348 18% 18%), hsl(345 14% 10%));
+    --body-bg-image:
+      radial-gradient(circle at 22% 12%, hsl(354 55% 22% / 0.35) 0, transparent 44%),
+      radial-gradient(circle at 80% 85%, hsl(28 50% 18% / 0.32) 0, transparent 46%);
+  }
+
+  /* Shadowfell Slate — misty charcoal, silver ink & spectral teal */
+  [data-theme='shadowfell-slate'] {
+    --background: 204 18% 11%;
+    --foreground: 200 18% 90%;
+    --card: 204 16% 15%;
+    --card-foreground: 200 18% 90%;
+    --popover: 204 16% 16%;
+    --popover-foreground: 200 18% 90%;
+    --primary: 174 44% 46%;
+    --primary-foreground: 204 28% 10%;
+    --secondary: 204 15% 22%;
+    --secondary-foreground: 200 18% 88%;
+    --muted: 204 14% 20%;
+    --muted-foreground: 202 14% 66%;
+    --accent: 174 48% 48%;
+    --accent-foreground: 204 28% 10%;
+    --destructive: 0 68% 55%;
+    --destructive-foreground: 200 20% 96%;
+    --border: 204 16% 29%;
+    --input: 204 16% 21%;
+    --ring: 174 44% 46%;
+
+    --ink: 200 20% 92%;
+    --ink-faded: 202 14% 70%;
+    --parchment: 204 18% 13%;
+    --parchment-light: 204 16% 17%;
+    --parchment-dark: 204 20% 9%;
+    --gold: 42 58% 58%;
+    --gold-light: 44 68% 72%;
+    --oxblood: 174 44% 46%;
+    --oxblood-deep: 174 54% 60%;
+    --forest: 156 46% 52%;
+    --royal: 212 70% 66%;
+
+    --src-class: 212 72% 68%;
+    --src-species: 156 50% 56%;
+    --src-feat: 270 58% 72%;
+    --src-item: 42 64% 62%;
+    --src-custom: 174 56% 62%;
+
+    --shadow-parchment: 0 2px 0 hsl(204 30% 4% / 0.72), 0 10px 26px -8px hsl(204 40% 3% / 0.65);
+    --shadow-card: 0 1px 3px hsl(204 40% 3% / 0.45), 0 6px 16px -6px hsl(204 40% 3% / 0.5);
+    --shadow-inset: inset 0 1px 3px hsl(204 40% 3% / 0.5);
+    --gradient-parchment: linear-gradient(180deg, hsl(204 16% 18%), hsl(204 18% 13%));
+    --gradient-aged: radial-gradient(ellipse at top, hsl(204 18% 19%), hsl(204 18% 11%));
+    --body-bg-image:
+      radial-gradient(circle at 20% 10%, hsl(178 40% 22% / 0.35) 0, transparent 45%),
+      radial-gradient(circle at 82% 82%, hsl(215 35% 22% / 0.35) 0, transparent 46%);
   }
 
   .dark {
@@ -129,11 +376,24 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
-    background-image:
-      radial-gradient(circle at 20% 10%, hsl(34 30% 80% / 0.6) 0, transparent 40%),
-      radial-gradient(circle at 80% 80%, hsl(34 30% 76% / 0.5) 0, transparent 45%),
-      radial-gradient(circle at 50% 50%, hsl(40 45% 92% / 0.3) 0, transparent 60%);
+    background-image: var(--body-bg-image);
     background-attachment: fixed;
+    position: relative;
+  }
+
+  /* Fixed wallpaper pattern or custom uploaded wallpaper layer behind all app surfaces */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--app-wallpaper-image);
+    background-size: var(--app-wallpaper-size);
+    background-repeat: var(--app-wallpaper-repeat);
+    background-position: var(--app-wallpaper-position);
+    opacity: var(--app-wallpaper-opacity);
+    transition: opacity 0.2s ease;
   }
 
   h1, h2, h3, h4, .font-display {

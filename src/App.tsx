@@ -3,6 +3,7 @@ import { BrowserRouter, HashRouter, Route, Routes } from 'react-router-dom';
 import { Toaster as Sonner } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initGoogleDriveAutoSync } from '@/lib/googleDriveSync';
+import { initAppTheme } from '@/lib/theme';
 import { RollEngineFloating } from '@/components/RollEngineFloating';
 import Library from './pages/Library';
 import NotFound from './pages/NotFound';
@@ -16,6 +17,7 @@ const Router = useHashRouter ? HashRouter : BrowserRouter;
 
 const App = () => {
   useEffect(() => {
+    initAppTheme();
     initGoogleDriveAutoSync();
   }, []);
 

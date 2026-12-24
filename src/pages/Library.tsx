@@ -4,11 +4,12 @@ import { useAppStore, exportAllJson, exportCharacterJson, downloadJson } from '@
 import { decodeShareCodeOrJson } from '@/lib/storage';
 import { proficiencyBonus } from '@/lib/rules';
 import { useEffect, useState } from 'react';
-import { Plus, Download, Trash2, ScrollText, Sparkles, BookMarked, Share2, Terminal } from 'lucide-react';
+import { Plus, Download, Trash2, ScrollText, Sparkles, BookMarked, Share2, Terminal, Palette } from 'lucide-react';
 import { toast } from 'sonner';
 import { CharacterCreatorDialog } from '@/components/CharacterCreatorDialog';
 import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
+import { ThemePickerDialog } from '@/components/ThemePickerDialog';
 import { RollEngineTrigger } from '@/components/RollEngineFloating';
 
 const Library = () => {
@@ -21,6 +22,7 @@ const Library = () => {
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferCharId, setTransferCharId] = useState<string | undefined>(undefined);
   const [consoleOpen, setConsoleOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
 
   const list = Object.values(characters).sort((a, b) => b.updatedAt - a.updatedAt);
 
@@ -80,7 +82,18 @@ const Library = () => {
   return (
     <div className="min-h-screen">
       <header className="relative border-b border-ink/20 bg-gradient-aged">
-        <div className="absolute right-3 top-3 z-10">
+        <div className="absolute right-3 top-3 z-10 flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setThemeOpen(true)}
+            className="h-9 px-2.5 border-ink/35 bg-parchment-light/90 hover:bg-secondary text-ink font-display text-xs gap-1.5 shadow-sm"
+            title="Change App Theme & Wallpaper"
+          >
+            <Palette className="h-4 w-4 text-oxblood-deep" />
+            <span className="hidden sm:inline">Themes</span>
+          </Button>
           <RollEngineTrigger compact />
         </div>
         <div className="container py-5 sm:py-10">
@@ -256,6 +269,7 @@ const Library = () => {
       />
 
       <CodexConsoleDialog open={consoleOpen} onOpenChange={setConsoleOpen} />
+      <ThemePickerDialog open={themeOpen} onOpenChange={setThemeOpen} />
     </div>
   );
 };
