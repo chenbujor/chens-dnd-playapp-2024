@@ -156,7 +156,9 @@ const KEYS_CLASS = new Set([
 const KEYS_SUBCLASS = new Set(['id', 'name', 'description', 'caster', 'sourcePack', 'features']);
 const KEYS_WEAPON = new Set([
   'id', 'name', 'ability', 'damageDice', 'damageType', 'proficient',
-  'addAbilityToDamage', 'masteryId', 'bonus', 'rangeNormal', 'rangeLong', 'resourceCost', 'ammo',
+  'addAbilityToDamage', 'masteryId', 'bonus', 'rangeNormal', 'rangeLong',
+  'attackMode', 'saveAbility', 'saveDc', 'saveHalfOnSuccess', 'aoe',
+  'resourceCost', 'ammo',
   'notes', 'description', 'weight', 'equipped', 'attunable', 'attuned', 'grants', 'sourcePack',
 ]);
 const KEYS_ITEM = new Set([
@@ -1306,6 +1308,19 @@ export function parseAndValidateCodexInput(
       if (data.ability !== undefined && !VALID_ABILITY_SET.has(String(data.ability).toLowerCase())) {
         issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1}: invalid ability "${String(data.ability)}"` });
       }
+      if (data.attackMode !== undefined && data.attackMode !== 'attack' && data.attackMode !== 'save') {
+        issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1}: invalid attackMode "${String(data.attackMode)}" (expected "attack" or "save")` });
+      }
+      if (data.saveAbility !== undefined && !VALID_ABILITY_SET.has(String(data.saveAbility).toLowerCase())) {
+        issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1}: invalid saveAbility "${String(data.saveAbility)}"` });
+      }
+      if (data.aoe !== undefined) {
+        const aoeObj = data.aoe as Record<string, unknown> | null;
+        const validShapes = new Set(['cone', 'cube', 'cylinder', 'emanation', 'line', 'sphere']);
+        if (!aoeObj || typeof aoeObj !== 'object' || !validShapes.has(String(aoeObj.shape ?? '').toLowerCase()) || !(Number(aoeObj.size) > 0)) {
+          issues.push({ severity: 'error', opIndex: idx, message: `Op #${idx + 1}: data.aoe must have shape ("cone"|"line"|"sphere"|"cube"|"cylinder"|"emanation") and positive size (ft)` });
+        }
+      }
       validateAmmoObj(data.ammo, `op[${idx}].data.ammo`, idx, issues);
       validateResourceCost(data.resourceCost, `op[${idx}].data.resourceCost`, idx, knownResourceNames, knownResourceIds, issues);
       validateGrants(data.grants, `op[${idx}].data.grants`, idx, knownResourceNames, knownResourceIds, issues);
@@ -2045,6 +2060,19 @@ export function executeCodexPlan(
       const rc = resolveResourceCostRef(data.resourceCost as ResourceCost | undefined, activeCharId, extraResMap);
       const grants = hydrateGrants(data.grants as Grant[] | undefined, activeCharId, extraResMap);
       const ammo = data.ammo as WeaponAmmo | undefined;
+      const attackMode = data.attackMode === 'save' ? ('save' as const) : undefined;
+      const saveAbility = attackMode === 'save' ? ((String(data.saveAbility ?? 'dex').toLowerCase() as AbilityKey) || 'dex') : undefined;
+      const saveDc = attackMode === 'save' && data.saveDc !== undefined && Number(data.saveDc) > 0 ? Number(data.saveDc) : undefined;
+      const saveHalfOnSuccess = attackMode === 'save' && Boolean(data.saveHalfOnSuccess) ? true : undefined;
+      const rawAoe = data.aoe as { shape?: string; size?: number; width?: number } | undefined;
+      const aoe =
+        rawAoe && rawAoe.shape && Number(rawAoe.size) > 0
+          ? {
+              shape: String(rawAoe.shape).toLowerCase() as import('./types').WeaponAoeShape,
+              size: Number(rawAoe.size),
+              width: rawAoe.width !== undefined && Number(rawAoe.width) > 0 ? Number(rawAoe.width) : undefined,
+            }
+          : undefined;
       if ((target === 'character' || target === 'both') && activeCharId) {
         store.addWeapon(activeCharId, {
           name: String(data.name).trim(),
@@ -2057,6 +2085,11 @@ export function executeCodexPlan(
           bonus: data.bonus !== undefined ? Number(data.bonus) : undefined,
           rangeNormal: data.rangeNormal !== undefined && Number(data.rangeNormal) > 0 ? Number(data.rangeNormal) : undefined,
           rangeLong: data.rangeLong !== undefined && Number(data.rangeLong) > 0 ? Number(data.rangeLong) : undefined,
+          attackMode,
+          saveAbility,
+          saveDc,
+          saveHalfOnSuccess,
+          aoe,
           resourceCost: rc,
           ammo,
           notes: data.notes as string | undefined,
@@ -2087,6 +2120,11 @@ export function executeCodexPlan(
             bonus: data.bonus !== undefined ? Number(data.bonus) : undefined,
             rangeNormal: data.rangeNormal !== undefined && Number(data.rangeNormal) > 0 ? Number(data.rangeNormal) : undefined,
             rangeLong: data.rangeLong !== undefined && Number(data.rangeLong) > 0 ? Number(data.rangeLong) : undefined,
+            attackMode,
+            saveAbility,
+            saveDc,
+            saveHalfOnSuccess,
+            aoe,
             resourceCost: rc,
             ammo: ammo ? { ...ammo, ammoItemId: undefined } : undefined,
           },
@@ -3008,7 +3046,7 @@ export function buildCodexLlmPrompt(
     '- { "op": "add_subclass", "classId"?: string, "className"?: string|"current", "assignToCurrent"?: boolean, "data": { name, description?, caster?, features?: Feature[] } }',
     '- { "op": "add_feature", "target": "library"|"character"|"both"|"class", "className"?: string|"current", "subclassName"?: string, "data": Feature }',
     '- { "op": "patch_feature", "target"?: "character"|"class"|"library", "className"?: string|"current", "subclassName"?: string, "featureName"?: string, "featureId"?: string, "data": Partial<Feature> }',
-    '- { "op": "add_weapon", "target": "library"|"character"|"both", "data": { name, ability: "str"|"dex"|..., damageDice, damageType, proficient?, addAbilityToDamage?: boolean (default true; set false to omit ability mod from damage), masteryId?: "cleave"|"graze"|"nick"|"push"|"sap"|"slow"|"topple"|"vex", bonus?, rangeNormal?: number (ft, e.g. 80), rangeLong?: number (ft, e.g. 320), weight?, equipped?, attunable?, attuned?, notes?, description?, ammo?: WeaponAmmo, resourceCost?: ResourceCost, grants?: Grant[] } }',
+    '- { "op": "add_weapon", "target": "library"|"character"|"both", "data": { name, ability: "str"|"dex"|..., damageDice, damageType, proficient?, addAbilityToDamage?: boolean (default true; set false to omit ability mod from damage), masteryId?: "cleave"|"graze"|"nick"|"push"|"sap"|"slow"|"topple"|"vex", bonus?, rangeNormal?: number (ft, e.g. 80), rangeLong?: number (ft, e.g. 320), attackMode?: "attack"|"save" (default "attack"), saveAbility?: AbilityKey (when attackMode="save", e.g. "dex"), saveDc?: number (optional fixed DC; omit to auto-calc 8+PB+mod), saveHalfOnSuccess?: boolean, aoe?: { shape: "cone"|"line"|"sphere"|"cube"|"cylinder"|"emanation", size: number (ft), width?: number (ft, for lines) }, weight?, equipped?, attunable?, attuned?, notes?, description?, ammo?: WeaponAmmo, resourceCost?: ResourceCost, grants?: Grant[] } }',
     '- { "op": "add_item", "target": "library"|"character"|"both", "data": { name, qty?, weight?, description?, notes?, attunable?, attuned?, equipped?, usesFormula?, reset?, rechargeFormula?, grants?: Grant[] } }',
     '- { "op": "add_spell", "target": "library"|"character"|"both", "data": { name, level: 0..9, school, castingTime, range, components, duration, concentration?, ritual?, description, higherLevels?, alwaysPrepared?, spellLists?: string[], freeUses?: GrantUses, resourceCost?: ResourceCost } }',
     '- { "op": "add_action", "target": "library"|"character"|"both", "data": InlineAction }',

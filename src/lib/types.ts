@@ -237,6 +237,25 @@ export interface WeaponAmmo {
   recoverable?: boolean;
 }
 
+export type WeaponAoeShape = 'cone' | 'cube' | 'cylinder' | 'emanation' | 'line' | 'sphere';
+
+export const WEAPON_AOE_SHAPES: { value: WeaponAoeShape; label: string }[] = [
+  { value: 'cone', label: 'Cone' },
+  { value: 'line', label: 'Line' },
+  { value: 'sphere', label: 'Sphere' },
+  { value: 'cube', label: 'Cube' },
+  { value: 'cylinder', label: 'Cylinder' },
+  { value: 'emanation', label: 'Emanation' },
+];
+
+export interface WeaponAoe {
+  shape: WeaponAoeShape;
+  /** Length, radius, or side size in feet (e.g. 15 for a 15-foot Cone) */
+  size: number;
+  /** Optional width in feet (e.g. 5 for a 30×5 ft Line) */
+  width?: number;
+}
+
 export interface WeaponStats {
   ability: AbilityKey; // attack ability (str or dex)
   damageDice: string; // "1d8"
@@ -250,6 +269,16 @@ export interface WeaponStats {
   rangeNormal?: number;
   /** Long weapon range in feet (attacks beyond normal up to long have Disadvantage; e.g. 320 for Shortbow) */
   rangeLong?: number;
+  /** How this weapon delivers its damage: standard Attack Roll (default) or Saving Throw */
+  attackMode?: 'attack' | 'save';
+  /** Target's saving throw ability when attackMode === 'save' (e.g. 'dex', 'con') */
+  saveAbility?: AbilityKey;
+  /** Optional fixed Save DC override (when blank/unset, auto-calculates 8 + PB (if proficient) + ability mod + bonus) */
+  saveDc?: number;
+  /** When attackMode === 'save', whether targets take half damage on a successful save */
+  saveHalfOnSuccess?: boolean;
+  /** Optional Area of Effect (Cone, Line, Sphere, Cube, Cylinder, Emanation) */
+  aoe?: WeaponAoe;
   /** Optional unique/special resource cost consumed when using this weapon attack */
   resourceCost?: ResourceCost;
   /** Optional ammunition & reload tracker (quiver, single-shot loading, or magazine-fed) */

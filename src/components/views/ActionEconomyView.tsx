@@ -4,8 +4,10 @@ import type { Derived, GrantSourceHoverInfo } from '@/lib/rules';
 import {
   abilityMod,
   formatMod,
+  formatWeaponAoe,
   formatWeaponDamage,
   formatWeaponRange,
+  formatWeaponSave,
   evalFormula,
   findDerivedResource,
   SKILLS,
@@ -346,6 +348,8 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       d.exhaustionPenalty;
     const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
     const rangeText = formatWeaponRange(w);
+    const aoeText = formatWeaponAoe(w);
+    const saveText = formatWeaponSave(w, d.effectiveAbilities, d.pb);
     const buffTags: string[] = [];
     if (archeryAdd > 0) buffTags.push(`+${archeryAdd} Archery`);
     if (isHeavy && d.combatBuffs.heavyWeaponMasteryBonus > 0) {
@@ -365,7 +369,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       name: it.name,
       sourceKey: 'weapon',
       source: it.equipped ? 'Weapon (equipped)' : 'Weapon',
-      detail: `Atk ${formatMod(atk)} · ${dmgText} ${w.damageType}${rangeText ? ` · ${rangeText}` : ''}`,
+      detail: `${saveText ?? `Atk ${formatMod(atk)}`} · ${dmgText} ${w.damageType}${aoeText ? ` · ${aoeText}` : ''}${rangeText ? ` · ${rangeText}` : ''}`,
       meta: buffTags.length > 0 ? buffTags.join(' · ') : it.notes,
       resourceSpend: w.resourceCost ? buildResourceSpend(weaponRes, w.resourceCost.amount) : undefined,
       itemChargeSpend: buildItemChargeSpend(it.id),

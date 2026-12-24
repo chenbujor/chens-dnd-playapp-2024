@@ -24,13 +24,14 @@ import {
 import { cn } from '@/lib/utils';
 import { useSectionOrder } from '@/lib/useSectionOrder';
 import type { Derived } from '@/lib/rules';
-import { abilityMod, findDerivedResource, formatMod, formatWeaponDamage, formatWeaponRange, evalFormula, SKILLS } from '@/lib/rules';
+import { abilityMod, findDerivedResource, formatMod, formatWeaponAoe, formatWeaponDamage, formatWeaponRange, formatWeaponSave, evalFormula, SKILLS } from '@/lib/rules';
 import { LockableSmartTextarea } from '@/components/LockableTextarea';
 import { KeywordText } from '@/components/KeywordText';
 import { Pips } from '@/components/Pips';
 import { GrantsEditor } from '@/components/GrantsEditor';
 import { ResourceCostPicker } from '@/components/ResourceCostPicker';
 import { WeaponAmmoCounter, WeaponAmmoEditor } from '@/components/WeaponAmmoControls';
+import { WeaponDeliveryAoeEditor } from '@/components/WeaponDeliveryAoeEditor';
 import { SheetCreatorDialog } from '@/components/SheetCreatorDialog';
 import { BackgroundPickerDialog } from '@/components/BackgroundPickerDialog';
 import { HiddenPanelsBar, HidePanelButton, useHiddenPanels } from '@/components/HiddenPanelsBar';
@@ -480,6 +481,8 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                       d.exhaustionPenalty;
                     const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
                     const rangeText = formatWeaponRange(w);
+                    const aoeText = formatWeaponAoe(w);
+                    const saveText = formatWeaponSave(w, d.effectiveAbilities, d.pb);
                     const mastery = WEAPON_MASTERIES.find((m) => m.id === w.masteryId);
                     const weaponRes = findDerivedResource(d.specialResources, w.resourceCost);
                     const resCost = Math.max(1, w.resourceCost?.amount ?? 1);
@@ -528,6 +531,11 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                                 {mastery.name}
                               </span>
                             )}
+                            {aoeText && (
+                              <span className="rounded-sm bg-oxblood/10 border border-oxblood/30 px-1 py-0.2 text-[0.58rem] font-display text-oxblood-deep">
+                                {aoeText}
+                              </span>
+                            )}
                             {rangeText && (
                               <span
                                 className="rounded-sm bg-royal/10 border border-royal/30 px-1 py-0.2 text-[0.58rem] font-display text-royal"
@@ -547,7 +555,7 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                             )}
                           </div>
                           <div className="font-display text-xs text-ink shrink-0">
-                            {formatMod(atk)} · {dmgText}{' '}
+                            {saveText ?? formatMod(atk)} · {dmgText}{' '}
                             <span className="text-[0.62rem] text-ink-faded">{w.damageType}</span>
                           </div>
                           <button
@@ -721,6 +729,21 @@ export const EquipmentView = ({ character: c, derived: d }: Props) => {
                                 />
                               </label>
                             </div>
+                            <WeaponDeliveryAoeEditor
+                              compact
+                              value={{
+                                attackMode: w.attackMode,
+                                saveAbility: w.saveAbility,
+                                saveDc: w.saveDc,
+                                saveHalfOnSuccess: w.saveHalfOnSuccess,
+                                aoe: w.aoe,
+                              }}
+                              onChange={(patch) =>
+                                updateInventory(c.id, it.id, {
+                                  weapon: { ...w, ...patch },
+                                })
+                              }
+                            />
                             <div className="flex flex-wrap items-center gap-3 text-xs">
                               <label className="flex items-center gap-1">
                                 <input

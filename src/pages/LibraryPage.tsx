@@ -112,6 +112,7 @@ import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
 import { RollEngineTrigger } from '@/components/RollEngineFloating';
 import { CreatureStatblockEditor } from '@/components/CreatureStatblockEditor';
 import { CastingTimePicker } from '@/components/CastingTimePicker';
+import { WeaponDeliveryAoeEditor } from '@/components/WeaponDeliveryAoeEditor';
 import { createBlankCreature, formatCreatureSpeed } from '@/lib/creaturesSeed';
 import { PawPrint } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -121,7 +122,7 @@ import type {
   SpeciesEntry, BackgroundEntry, BasicActionEntry,
 } from '@/lib/types';
 import { ABILITY_KEYS, ABILITY_NAMES } from '@/lib/types';
-import { SKILLS } from '@/lib/rules';
+import { SKILLS, formatWeaponAoe } from '@/lib/rules';
 import { WEAPON_MASTERIES } from '@/lib/srd';
 import { toast } from 'sonner';
 
@@ -1359,7 +1360,12 @@ const ItemsTab = () => {
                       {i.name}
                       {i.weapon ? (
                         <span className="text-xs italic text-oxblood-deep ml-2">
-                          Weapon · {i.weapon.damageDice} {i.weapon.damageType}
+                          Weapon ·{' '}
+                          {i.weapon.attackMode === 'save'
+                            ? `${i.weapon.saveDc ? `DC ${i.weapon.saveDc} ` : ''}${(i.weapon.saveAbility ?? 'dex').toUpperCase()} save · `
+                            : ''}
+                          {i.weapon.damageDice} {i.weapon.damageType}
+                          {formatWeaponAoe(i.weapon) ? ` · ${formatWeaponAoe(i.weapon)}` : ''}
                           {i.weapon.rangeNormal
                             ? ` · ${i.weapon.rangeNormal}${i.weapon.rangeLong ? `/${i.weapon.rangeLong}` : ''} ft`
                             : ''}
@@ -1466,6 +1472,20 @@ const ItemsTab = () => {
                               />
                             </label>
                           </div>
+                          <WeaponDeliveryAoeEditor
+                            value={{
+                              attackMode: i.weapon.attackMode,
+                              saveAbility: i.weapon.saveAbility,
+                              saveDc: i.weapon.saveDc,
+                              saveHalfOnSuccess: i.weapon.saveHalfOnSuccess,
+                              aoe: i.weapon.aoe,
+                            }}
+                            onChange={(patch) =>
+                              update('items', i.id, {
+                                weapon: { ...i.weapon!, ...patch },
+                              })
+                            }
+                          />
                           <div className="flex flex-wrap items-center gap-3 text-xs">
                             <label className="flex items-center gap-1.5">
                               <input type="checkbox" checked={i.weapon.proficient ?? false} onChange={(e) => update('items', i.id, { weapon: { ...i.weapon!, proficient: e.target.checked } })} className="accent-oxblood" />

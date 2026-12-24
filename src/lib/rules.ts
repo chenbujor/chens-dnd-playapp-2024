@@ -15,6 +15,7 @@ import {
   type ResourceCost,
   type SpellChoiceConstraints,
   type SpellEntry,
+  type WeaponAoe,
 } from './types';
 import { resolveGrants, mergeBonuses } from './grants';
 import { SEED_FEATS_2024 } from './featsSeed';
@@ -48,6 +49,51 @@ export const formatWeaponRange = (
   if (n) return `${n} ft`;
   if (l) return `—/${l} ft`;
   return undefined;
+};
+
+export const formatWeaponAoe = (
+  w?: { aoe?: WeaponAoe },
+): string | undefined => {
+  const aoe = w?.aoe;
+  if (!aoe || !aoe.shape || !(aoe.size > 0)) return undefined;
+  const label = aoe.shape.charAt(0).toUpperCase() + aoe.shape.slice(1);
+  if (aoe.width && aoe.width > 0) {
+    return `${aoe.size}×${aoe.width} ft ${label}`;
+  }
+  return `${aoe.size} ft ${label}`;
+};
+
+export const getWeaponSaveDc = (
+  w: {
+    ability: AbilityKey;
+    proficient?: boolean;
+    bonus?: number;
+    saveDc?: number;
+  },
+  abilities: Record<AbilityKey, number>,
+  pb: number,
+): number => {
+  if (w.saveDc != null && w.saveDc > 0) return w.saveDc;
+  return 8 + abilityMod(abilities[w.ability]) + (w.proficient ? pb : 0) + (w.bonus ?? 0);
+};
+
+export const formatWeaponSave = (
+  w: {
+    ability: AbilityKey;
+    proficient?: boolean;
+    bonus?: number;
+    attackMode?: 'attack' | 'save';
+    saveAbility?: AbilityKey;
+    saveDc?: number;
+    saveHalfOnSuccess?: boolean;
+  },
+  abilities: Record<AbilityKey, number>,
+  pb: number,
+): string | undefined => {
+  if (w.attackMode !== 'save') return undefined;
+  const dc = getWeaponSaveDc(w, abilities, pb);
+  const abil = (w.saveAbility ?? 'dex').toUpperCase();
+  return `DC ${dc} ${abil} save${w.saveHalfOnSuccess ? ' (½)' : ''}`;
 };
 
 // 2024: PB = 2 + floor((level-1)/4)

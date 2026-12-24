@@ -14,6 +14,7 @@ import { SmartInput, SmartTextarea } from '@/components/SmartText';
 import { GrantsEditor } from '@/components/GrantsEditor';
 import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCostPicker';
 import { CastingTimePicker } from '@/components/CastingTimePicker';
+import { WeaponDeliveryAoeEditor } from '@/components/WeaponDeliveryAoeEditor';
 import { WeaponAmmoEditor } from '@/components/WeaponAmmoControls';
 import { WEAPON_MASTERIES } from '@/lib/srd';
 import { SKILLS } from '@/lib/rules';
@@ -32,6 +33,7 @@ import {
   type SpellLinkedSource,
   type SpellSchool,
   type WeaponAmmo,
+  type WeaponAoe,
 } from '@/lib/types';
 import { BookMarked, Plus, Search, Sparkles, Check } from 'lucide-react';
 import { toast } from 'sonner';
@@ -215,6 +217,11 @@ export const SheetCreatorDialog = ({
     bonus: number;
     rangeNormal: string;
     rangeLong: string;
+    attackMode: 'attack' | 'save';
+    saveAbility?: AbilityKey;
+    saveDc?: number;
+    saveHalfOnSuccess?: boolean;
+    aoe?: WeaponAoe;
     masteryId: string;
     proficient: boolean;
     addAbilityToDamage: boolean;
@@ -232,6 +239,11 @@ export const SheetCreatorDialog = ({
     bonus: 0,
     rangeNormal: '',
     rangeLong: '',
+    attackMode: 'attack',
+    saveAbility: undefined,
+    saveDc: undefined,
+    saveHalfOnSuccess: undefined,
+    aoe: undefined,
     masteryId: '',
     proficient: true,
     addAbilityToDamage: true,
@@ -457,6 +469,8 @@ export const SheetCreatorDialog = ({
       const rangeLongNum = weaponForm.rangeLong.trim() ? parseInt(weaponForm.rangeLong, 10) : undefined;
       const rangeNormal = rangeNormalNum && rangeNormalNum > 0 ? rangeNormalNum : undefined;
       const rangeLong = rangeLongNum && rangeLongNum > 0 ? rangeLongNum : undefined;
+      const cleanAoe =
+        weaponForm.aoe && weaponForm.aoe.size > 0 ? weaponForm.aoe : undefined;
       addWeapon(characterId, {
         name,
         ability: weaponForm.ability,
@@ -465,6 +479,12 @@ export const SheetCreatorDialog = ({
         bonus: weaponForm.bonus || undefined,
         rangeNormal,
         rangeLong,
+        attackMode: weaponForm.attackMode === 'save' ? 'save' : undefined,
+        saveAbility: weaponForm.attackMode === 'save' ? (weaponForm.saveAbility ?? 'dex') : undefined,
+        saveDc: weaponForm.attackMode === 'save' ? weaponForm.saveDc : undefined,
+        saveHalfOnSuccess:
+          weaponForm.attackMode === 'save' && weaponForm.saveHalfOnSuccess ? true : undefined,
+        aoe: cleanAoe,
         masteryId: weaponForm.masteryId || undefined,
         proficient: weaponForm.proficient,
         addAbilityToDamage: weaponForm.addAbilityToDamage ? undefined : false,
@@ -491,6 +511,12 @@ export const SheetCreatorDialog = ({
             bonus: weaponForm.bonus || undefined,
             rangeNormal,
             rangeLong,
+            attackMode: weaponForm.attackMode === 'save' ? 'save' : undefined,
+            saveAbility: weaponForm.attackMode === 'save' ? (weaponForm.saveAbility ?? 'dex') : undefined,
+            saveDc: weaponForm.attackMode === 'save' ? weaponForm.saveDc : undefined,
+            saveHalfOnSuccess:
+              weaponForm.attackMode === 'save' && weaponForm.saveHalfOnSuccess ? true : undefined,
+            aoe: cleanAoe,
             masteryId: weaponForm.masteryId || undefined,
             proficient: weaponForm.proficient,
             addAbilityToDamage: weaponForm.addAbilityToDamage ? undefined : false,
@@ -1001,6 +1027,17 @@ export const SheetCreatorDialog = ({
                   </label>
                 </div>
 
+                <WeaponDeliveryAoeEditor
+                  value={{
+                    attackMode: weaponForm.attackMode,
+                    saveAbility: weaponForm.saveAbility,
+                    saveDc: weaponForm.saveDc,
+                    saveHalfOnSuccess: weaponForm.saveHalfOnSuccess,
+                    aoe: weaponForm.aoe,
+                  }}
+                  onChange={(patch) => setWeaponForm((prev) => ({ ...prev, ...patch }))}
+                />
+
                 <div className="flex flex-wrap items-center gap-4 text-xs">
                   <label className="flex items-center gap-1.5">
                     <input
@@ -1110,6 +1147,17 @@ export const SheetCreatorDialog = ({
                     />
                   </label>
                 </div>
+
+                <WeaponDeliveryAoeEditor
+                  value={{
+                    attackMode: weaponForm.attackMode,
+                    saveAbility: weaponForm.saveAbility,
+                    saveDc: weaponForm.saveDc,
+                    saveHalfOnSuccess: weaponForm.saveHalfOnSuccess,
+                    aoe: weaponForm.aoe,
+                  }}
+                  onChange={(patch) => setWeaponForm((prev) => ({ ...prev, ...patch }))}
+                />
 
                 <div className="flex flex-wrap items-center gap-4 text-xs">
                   <label className="flex items-center gap-1.5">
@@ -1268,6 +1316,17 @@ export const SheetCreatorDialog = ({
                     />
                   </label>
                 </div>
+
+                <WeaponDeliveryAoeEditor
+                  value={{
+                    attackMode: weaponForm.attackMode,
+                    saveAbility: weaponForm.saveAbility,
+                    saveDc: weaponForm.saveDc,
+                    saveHalfOnSuccess: weaponForm.saveHalfOnSuccess,
+                    aoe: weaponForm.aoe,
+                  }}
+                  onChange={(patch) => setWeaponForm((prev) => ({ ...prev, ...patch }))}
+                />
 
                 <div className="flex flex-wrap items-center gap-4 text-xs">
                   <label className="flex items-center gap-1.5">

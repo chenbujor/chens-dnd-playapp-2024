@@ -5,8 +5,10 @@ import {
   abilityMod,
   findDerivedResource,
   formatMod,
+  formatWeaponAoe,
   formatWeaponDamage,
   formatWeaponRange,
+  formatWeaponSave,
   saveBonus,
   SKILLS,
   skillBonus,
@@ -715,6 +717,8 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
                 d.exhaustionPenalty;
               const dmgText = formatWeaponDamage(w, d.effectiveAbilities);
               const rangeText = formatWeaponRange(w);
+              const aoeText = formatWeaponAoe(w);
+              const saveText = formatWeaponSave(w, d.effectiveAbilities, d.pb);
               const mastery = WEAPON_MASTERIES.find((m) => m.id === w.masteryId);
               const masteryDc = mastery ? 8 + d.pb + abilityMod(d.effectiveAbilities[w.ability]) : null;
               const buffTags: string[] = [];
@@ -731,6 +735,9 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
                       <div className="font-display text-sm text-ink">{it.name}</div>
                       <div className="text-[0.65rem] text-ink-faded">
                         {w.ability.toUpperCase()} · {w.damageType}
+                        {aoeText && (
+                          <span className="ml-1.5 text-oxblood-deep font-medium">· {aoeText}</span>
+                        )}
                         {rangeText && (
                           <span
                             className="ml-1.5 text-ink font-medium"
@@ -750,8 +757,14 @@ export const ClassicView = ({ character: c, derived: d }: Props) => {
                     </div>
                     <div className="text-right text-xs flex gap-3">
                       <div>
-                        <span className="text-ink-faded">Atk </span>
-                        <span className="font-display text-ink">{formatMod(mod)}</span>
+                        {saveText ? (
+                          <span className="font-display text-oxblood-deep">{saveText}</span>
+                        ) : (
+                          <>
+                            <span className="text-ink-faded">Atk </span>
+                            <span className="font-display text-ink">{formatMod(mod)}</span>
+                          </>
+                        )}
                       </div>
                       <div>
                         <span className="text-ink-faded">Dmg </span>

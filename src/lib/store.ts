@@ -762,7 +762,7 @@ interface AppState {
   addSpell: (id: string, s: Omit<SpellEntry, 'id'>) => string;
   removeSpell: (id: string, sid: string) => void;
   updateSpell: (id: string, sid: string, patch: Partial<SpellEntry>) => void;
-  addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; rangeNormal?: number; rangeLong?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo; notes?: string; description?: string; weight?: number; attunable?: boolean; grants?: CharacterFeature['grants'] }) => string;
+  addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; rangeNormal?: number; rangeLong?: number; attackMode?: 'attack' | 'save'; saveAbility?: AbilityKey; saveDc?: number; saveHalfOnSuccess?: boolean; aoe?: import('./types').WeaponAoe; resourceCost?: ResourceCost; ammo?: WeaponAmmo; notes?: string; description?: string; weight?: number; attunable?: boolean; grants?: CharacterFeature['grants'] }) => string;
   fireWeaponAmmo: (id: string, itemId: string, shots?: number) => void;
   reloadWeaponAmmo: (id: string, itemId: string) => void;
   recoverWeaponAmmo: (id: string, itemId: string) => number;
@@ -1656,6 +1656,13 @@ export const useAppStore = create<AppState>()(
               addAbilityToDamage: stats.addAbilityToDamage,
               masteryId: stats.masteryId,
               bonus: stats.bonus,
+              rangeNormal: stats.rangeNormal,
+              rangeLong: stats.rangeLong,
+              attackMode: stats.attackMode,
+              saveAbility: stats.saveAbility,
+              saveDc: stats.saveDc,
+              saveHalfOnSuccess: stats.saveHalfOnSuccess,
+              aoe: stats.aoe,
               resourceCost: stats.resourceCost,
               ammo: stats.ammo,
             },
