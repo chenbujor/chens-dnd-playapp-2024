@@ -57,7 +57,7 @@ export const CodexConsoleDialog = ({ open, onOpenChange, activeCharacterId }: Pr
   const activeChar = activeCharacterId ? characters[activeCharacterId] : undefined;
 
   const [input, setInput] = useState('');
-  const [includeCharContext, setIncludeCharContext] = useState(true);
+  const [includeCharContext] = useState(true);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
   const [wordWrap, setWordWrap] = useState(true);

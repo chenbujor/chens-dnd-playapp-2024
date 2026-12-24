@@ -111,12 +111,13 @@ import { TransferDialog } from '@/components/TransferDialog';
 import { CodexConsoleDialog } from '@/components/CodexConsoleDialog';
 import { RollEngineTrigger } from '@/components/RollEngineFloating';
 import { CreatureStatblockEditor } from '@/components/CreatureStatblockEditor';
+import { CastingTimePicker } from '@/components/CastingTimePicker';
 import { createBlankCreature, formatCreatureSpeed } from '@/lib/creaturesSeed';
 import { PawPrint } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type {
   GlossaryTerm, SpellEntry, CharacterFeature, FeatureOption, InventoryItem,
-  AbilityKey, SourceType, ResetType, ClassEntry, ClassResourceDef, CasterType,
+  AbilityKey, SourceType, ResetType, ClassResourceDef, CasterType,
   SpeciesEntry, BackgroundEntry, BasicActionEntry,
 } from '@/lib/types';
 import { ABILITY_KEYS, ABILITY_NAMES } from '@/lib/types';
@@ -1053,7 +1054,10 @@ const SpellsTab = () => {
                             <option key={sch} value={sch}>{sch}</option>
                           ))}
                         </select>
-                        <SmartInput value={s.castingTime} onValueChange={(v) => update('spells', s.id, { castingTime: v })} placeholder="Casting Time" />
+                        <CastingTimePicker
+                          value={s.castingTime}
+                          onChange={(v) => update('spells', s.id, { castingTime: v })}
+                        />
                         <SmartInput value={s.range} onValueChange={(v) => update('spells', s.id, { range: v })} placeholder="Range" />
                         <SmartInput value={s.components} onValueChange={(v) => update('spells', s.id, { components: v })} placeholder="Components" />
                         <SmartInput value={s.duration} onValueChange={(v) => update('spells', s.id, { duration: v })} placeholder="Duration" />

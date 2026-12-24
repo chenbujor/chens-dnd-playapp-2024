@@ -11,7 +11,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   ABILITY_KEYS,
-  ABILITY_NAMES,
   type AbilityKey,
   type CasterType,
   type CharacterFeature,
@@ -28,14 +27,11 @@ import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCo
 import { cn } from '@/lib/utils';
 import {
   Swords,
-  Shield,
   Sparkles,
   Plus,
   Trash2,
   Check,
   Search,
-  Wand2,
-  Heart,
   Pencil,
   Copy,
   ChevronDown,

@@ -2590,16 +2590,6 @@ export const GrimoireView = ({ character: c, derived: d }: Props) => {
                         const eligibleInvocations = activeSpellLinkOptions.filter(
                           (item) => !item.cantripOnly || sp.level === 0,
                         );
-                        const popoverSpellEntry: SpellEntry = {
-                          ...sp,
-                          range: inv.effectiveRange,
-                          description:
-                            inv.linked.length > 0
-                              ? `${sp.description}\n\nActive Invocations: ${inv.linked
-                                  .map((i) => `${i.optionName} (${i.effectSummary})`)
-                                  .join(' · ')}`
-                              : sp.description,
-                        };
 
                         return (
                           <div

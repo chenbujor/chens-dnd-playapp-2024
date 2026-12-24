@@ -13,6 +13,7 @@ import { useAppStore } from '@/lib/store';
 import { SmartInput, SmartTextarea } from '@/components/SmartText';
 import { GrantsEditor } from '@/components/GrantsEditor';
 import { ResourceCostPicker, type ResourceOption } from '@/components/ResourceCostPicker';
+import { CastingTimePicker } from '@/components/CastingTimePicker';
 import { WeaponAmmoEditor } from '@/components/WeaponAmmoControls';
 import { WEAPON_MASTERIES } from '@/lib/srd';
 import { SKILLS } from '@/lib/rules';
@@ -23,6 +24,7 @@ import {
   type ActionTime,
   type CharacterFeature,
   type Grant,
+  type GrantUses,
   type InventoryItem,
   type ResetType,
   type ResourceCost,
@@ -284,6 +286,7 @@ export const SheetCreatorDialog = ({
     description: string;
     higherLevels: string;
     resourceCost?: ResourceCost;
+    freeUses?: GrantUses;
   }>({
     name: '',
     level: 0,
@@ -299,6 +302,7 @@ export const SheetCreatorDialog = ({
     description: '',
     higherLevels: '',
     resourceCost: undefined,
+    freeUses: undefined,
   });
 
   // ----- Custom Action State -----
@@ -550,10 +554,11 @@ export const SheetCreatorDialog = ({
         description: spellForm.description,
         higherLevels: spellForm.higherLevels.trim() || undefined,
         resourceCost: spellForm.resourceCost,
+        freeUses: spellForm.level > 0 ? spellForm.freeUses : undefined,
       };
       addSpell(characterId, payload);
       if (saveToLibrary) {
-        const { linkedSource: _ls, prepared: _pr, source: _src, sourceLabel: _sl, ...libSpell } = payload;
+        const { linkedSource: _ls, prepared: _pr, source: _src, sourceLabel: _sl, freeUses: _fu, ...libSpell } = payload;
         addLibraryEntry('spells', libSpell);
       }
       toast.success(saveToLibrary ? `Created "${name}" & saved to Codex Library` : `Added "${name}" to grimoire`);
@@ -1231,10 +1236,11 @@ export const SheetCreatorDialog = ({
                 <div className="grid gap-2 grid-cols-2 sm:grid-cols-4">
                   <label className="text-xs text-ink-faded">
                     Casting Time
-                    <Input
+                    <CastingTimePicker
                       value={spellForm.castingTime}
-                      onChange={(e) => setSpellForm({ ...spellForm, castingTime: e.target.value })}
-                      className="mt-0.5 h-8 bg-parchment-light"
+                      onChange={(v) => setSpellForm({ ...spellForm, castingTime: v })}
+                      compact
+                      className="mt-0.5"
                     />
                   </label>
                   <label className="text-xs text-ink-faded">
@@ -1292,6 +1298,95 @@ export const SheetCreatorDialog = ({
                     Always Prepared
                   </label>
                 </div>
+
+                {spellForm.level > 0 && (
+                  <div className="rounded-sm border border-forest/30 bg-forest/5 p-2 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[0.68rem] font-display uppercase tracking-wider text-forest font-semibold">
+                        Free Casts / At-Will (Without a Spell Slot)
+                      </span>
+                      {spellForm.freeUses?.formula && (
+                        <button
+                          type="button"
+                          onClick={() => setSpellForm({ ...spellForm, freeUses: undefined })}
+                          className="text-[0.65rem] text-destructive hover:underline"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {[
+                        { label: 'None (Slot Only)', uses: undefined },
+                        { label: 'At-Will', uses: { formula: 'at-will', reset: 'none' as ResetType, used: 0 } },
+                        { label: '1 / Long Rest', uses: { formula: '1', reset: 'long' as ResetType, used: 0 } },
+                        { label: '1 / Short Rest', uses: { formula: '1', reset: 'short' as ResetType, used: 0 } },
+                        { label: 'PB / Long Rest', uses: { formula: 'PB', reset: 'long' as ResetType, used: 0 } },
+                      ].map((preset) => {
+                        const cur = spellForm.freeUses;
+                        const isSelected =
+                          (!preset.uses && !cur?.formula) ||
+                          (preset.uses &&
+                            cur?.formula === preset.uses.formula &&
+                            (cur?.reset ?? 'none') === preset.uses.reset);
+                        return (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => setSpellForm({ ...spellForm, freeUses: preset.uses })}
+                            className={cn(
+                              'rounded-sm border px-2 py-0.5 text-xs transition-colors',
+                              isSelected
+                                ? 'border-forest bg-forest text-primary-foreground font-semibold'
+                                : 'border-ink/30 bg-parchment-light text-ink-faded hover:text-ink',
+                            )}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {spellForm.freeUses?.formula &&
+                      spellForm.freeUses.formula.trim().toLowerCase() !== 'at-will' && (
+                        <div className="grid grid-cols-2 gap-2 pt-0.5">
+                          <label className="text-[0.65rem] text-ink-faded">
+                            Max Formula (1, PB, CHA…)
+                            <Input
+                              value={spellForm.freeUses.formula}
+                              onChange={(e) =>
+                                setSpellForm({
+                                  ...spellForm,
+                                  freeUses: { ...spellForm.freeUses!, formula: e.target.value },
+                                })
+                              }
+                              className="mt-0.5 h-7 px-2 text-xs font-mono bg-parchment-light"
+                            />
+                          </label>
+                          <label className="text-[0.65rem] text-ink-faded">
+                            Rest Reset
+                            <select
+                              value={spellForm.freeUses.reset ?? 'long'}
+                              onChange={(e) =>
+                                setSpellForm({
+                                  ...spellForm,
+                                  freeUses: {
+                                    ...spellForm.freeUses!,
+                                    reset: e.target.value as ResetType,
+                                  },
+                                })
+                              }
+                              className="mt-0.5 block w-full h-7 rounded-sm border border-ink/35 bg-parchment-light px-1.5 text-xs text-ink"
+                            >
+                              <option value="long">Long Rest</option>
+                              <option value="short">Short Rest</option>
+                              <option value="dawn">Dawn</option>
+                              <option value="none">Manual</option>
+                            </select>
+                          </label>
+                        </div>
+                      )}
+                  </div>
+                )}
 
                 <div>
                   <div className="text-xs text-ink-faded mb-1">Class Spell Lists (optional):</div>

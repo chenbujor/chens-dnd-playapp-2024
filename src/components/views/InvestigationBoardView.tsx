@@ -54,7 +54,6 @@ import {
   EyeOff,
   FolderPlus,
   GripVertical,
-  Image as ImageIcon,
   Layers,
   Link2,
   Map as MapIcon,
@@ -65,10 +64,8 @@ import {
   PenTool,
   Pencil,
   Pin,
-  Plus,
   Search,
   Square,
-  StickyNote,
   Trash2,
   Undo2,
   Unlink,
@@ -193,7 +190,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     att: InvestigationEdgeAttachment;
     edgeId: string;
   } | null>(null);
-  const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null);
   const justFinishedConnectRef = useRef(false);
   const justDraggedNodeRef = useRef(false);
@@ -2909,32 +2905,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
     return offsets;
   }, [visibleEdges]);
 
-  // Highlighted neighborhood when a node is selected or hovered (in Play Mode)
-  const activeHighlightId = selectedNodeId ?? (!sheetEditMode ? hoveredNodeId : null);
-  const highlightedNodeIds = useMemo(() => {
-    if (!activeHighlightId) return null;
-    const set = new Set<string>([activeHighlightId]);
-    // Also include all ancestor groups if a nested member is highlighted
-    for (const gid of getAncestorGroupIds(activeHighlightId)) set.add(gid);
-    // Include all descendants if a group is highlighted
-    const addDescendants = (gid: string, visited = new Set<string>()) => {
-      const gn = nodeMap.get(gid);
-      if (!gn?.isGroup || !gn.memberIds) return;
-      for (const mid of gn.memberIds) {
-        if (visited.has(mid)) continue;
-        visited.add(mid);
-        set.add(mid);
-        addDescendants(mid, visited);
-      }
-    };
-    addDescendants(activeHighlightId);
-    for (const e of visibleEdges) {
-      if (e.fromNodeId === activeHighlightId) set.add(e.toNodeId);
-      if (e.toNodeId === activeHighlightId) set.add(e.fromNodeId);
-    }
-    return set;
-  }, [activeHighlightId, getAncestorGroupIds, nodeMap, visibleEdges]);
-
   // Search results across active board nodes
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -4167,8 +4137,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                     key={node.id}
                     onPointerDown={(e) => handleNodePointerDown(e, node)}
                     onClick={(e) => handleNodeClick(e, node.id)}
-                    onMouseEnter={() => setHoveredNodeId(node.id)}
-                    onMouseLeave={() => setHoveredNodeId((cur) => (cur === node.id ? null : cur))}
                     style={{ left: pos.x, top: pos.y }}
                     className={cn(
                       'group absolute -translate-x-1/2 -translate-y-1/2 select-none',
@@ -4231,8 +4199,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                   key={node.id}
                   onPointerDown={(e) => handleNodePointerDown(e, node)}
                   onClick={(e) => handleNodeClick(e, node.id)}
-                  onMouseEnter={() => setHoveredNodeId(node.id)}
-                  onMouseLeave={() => setHoveredNodeId((cur) => (cur === node.id ? null : cur))}
                   style={{
                     left: pos.x,
                     top: pos.y,
@@ -4523,10 +4489,6 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                                       }
                                     }}
                                     onClick={(e) => handleNodeClick(e, m.id)}
-                                    onMouseEnter={() => setHoveredNodeId(m.id)}
-                                    onMouseLeave={() =>
-                                      setHoveredNodeId((cur) => (cur === m.id ? null : cur))
-                                    }
                                     style={{ height: MEMBER_H }}
                                     title={
                                       m.isGroup

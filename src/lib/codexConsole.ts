@@ -39,7 +39,6 @@ import { deriveCharacter, SKILLS } from './rules';
 import {
   DEFAULT_HOMEBREW_SOURCE,
   DEFAULT_SRD_SOURCE,
-  getAllLibrarySources,
   getCharacterEnabledSources,
   getEntrySource,
   resolveLibraryByName,
@@ -201,7 +200,6 @@ const KEYS_CREATURE = new Set([
 ]);
 
 const VALID_RESETS = new Set<ResetType>(['none', 'short', 'long', 'dawn']);
-const VALID_ACTION_TIMES = new Set<ActionTime>(['action', 'bonus', 'reaction', 'free', 'special']);
 const VALID_CASTERS = new Set<CasterType>(['none', 'full', 'half', 'third', 'pact']);
 const VALID_AMMO_MODES = new Set<WeaponAmmoMode>(['quiver', 'loading', 'magazine']);
 const VALID_RELOAD_COSTS = new Set<ReloadCost>(['free', 'attack', 'bonus', 'action']);

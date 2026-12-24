@@ -84,7 +84,6 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
   const updateInventory = useAppStore((s) => s.updateInventory);
   const setFeatureUsed = useAppStore((s) => s.setFeatureUsed);
   const setSpecialResourceUsed = useAppStore((s) => s.setSpecialResourceUsed);
-  const addLibraryEntry = useAppStore((s) => s.addLibraryEntry);
   const addSubclass = useAppStore((s) => s.addSubclass);
   const sheetEditMode = useAppStore((s) => s.sheetEditMode);
   const editSaveToLibrary = useAppStore((s) => s.editSaveToLibrary);
@@ -370,12 +369,6 @@ export const FeaturesView = ({ character: c, derived: d }: Props) => {
     ...s,
     features: c.features.filter((f) => f.source === s.key),
   }));
-
-  const handleSaveFeatureToLibrary = (f: CharacterFeature) => {
-    const { id: _id, auto: _auto, sourceRef: _ref, used: _used, ...rest } = f;
-    addLibraryEntry('features', rest);
-    toast.success(`Saved "${f.name}" to Codex Library`);
-  };
 
   const availableResources = useMemo(
     () => d.specialResources.map((r) => ({ id: r.id, name: r.name })),

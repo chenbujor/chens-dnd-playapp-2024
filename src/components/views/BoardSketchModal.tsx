@@ -4,17 +4,11 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { Eraser, PenTool, Trash2, Undo2, X } from 'lucide-react';
+import {
+  SKETCH_BRUSH_SIZES as BRUSH_SIZES,
+  SKETCH_PEN_COLORS as PEN_COLORS,
+} from '@/lib/imageUtils';
 
-const PEN_COLORS = [
-  { label: 'Ink', value: '#2a1f16' },
-  { label: 'Oxblood', value: '#8b2635' },
-  { label: 'Royal', value: '#254e7a' },
-  { label: 'Forest', value: '#2f5d3a' },
-  { label: 'Gold', value: '#b8860b' },
-  { label: 'Parchment (Background)', value: '#f8f2e4' },
-];
-
-const BRUSH_SIZES = [2, 4, 8, 14];
 const CANVAS_W = 960;
 const CANVAS_H = 540;
 

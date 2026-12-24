@@ -763,8 +763,6 @@ interface AppState {
   removeSpell: (id: string, sid: string) => void;
   updateSpell: (id: string, sid: string, patch: Partial<SpellEntry>) => void;
   addWeapon: (id: string, w: { name?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; rangeNormal?: number; rangeLong?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo; notes?: string; description?: string; weight?: number; attunable?: boolean; grants?: CharacterFeature['grants'] }) => string;
-  removeWeapon: (id: string, wid: string) => void;
-  updateWeapon: (id: string, wid: string, patch: { name?: string; notes?: string; ability?: AbilityKey; damageDice?: string; damageType?: string; proficient?: boolean; addAbilityToDamage?: boolean; masteryId?: string; bonus?: number; resourceCost?: ResourceCost; ammo?: WeaponAmmo }) => void;
   fireWeaponAmmo: (id: string, itemId: string, shots?: number) => void;
   reloadWeaponAmmo: (id: string, itemId: string) => void;
   recoverWeaponAmmo: (id: string, itemId: string) => number;
@@ -798,7 +796,6 @@ interface AppState {
     libraryEntryId: string,
     overridePatch?: Record<string, any>,
   ) => void;
-  resetGlossary: () => void;
   resetLibraryCategory: (category: LibraryCategory) => void;
   // class library
   addClass: (entry?: Partial<ClassEntry>) => string;
@@ -812,7 +809,6 @@ interface AppState {
   updateClassFeature: (classId: string, subId: string | null, fid: string, patch: Partial<CharacterFeature>) => void;
   removeClassFeature: (classId: string, subId: string | null, fid: string) => void;
   // io & cross-device sync
-  importCharacters: (data: Character[]) => void;
   importBundle: (
     raw: any,
     mode: 'merge' | 'replace',
@@ -1678,44 +1674,6 @@ export const useAppStore = create<AppState>()(
         return wid;
       },
 
-      removeWeapon: (id, wid) =>
-        set((s) => {
-          const cur = s.characters[id];
-          if (!cur) return s;
-          return {
-            characters: {
-              ...s.characters,
-              [id]: touch({ ...cur, inventory: cur.inventory.filter((i) => i.id !== wid) }),
-            },
-          };
-        }),
-
-      updateWeapon: (id, wid, patch) =>
-        set((s) => {
-          const cur = s.characters[id];
-          if (!cur) return s;
-          const { name, notes, ...rest } = patch;
-          const itemPatch: Partial<InventoryItem> = {};
-          if (name !== undefined) itemPatch.name = name;
-          if (notes !== undefined) itemPatch.notes = notes;
-          return {
-            characters: {
-              ...s.characters,
-              [id]: touch({
-                ...cur,
-                inventory: cur.inventory.map((i) => {
-                  if (i.id !== wid) return i;
-                  return {
-                    ...i,
-                    ...itemPatch,
-                    weapon: { ...(i.weapon ?? { ability: 'str', damageDice: '1d6', damageType: 'slashing' }), ...rest },
-                  };
-                }),
-              }),
-            },
-          };
-        }),
-
       fireWeaponAmmo: (id, itemId, shots = 1) =>
         set((s) => {
           const cur = s.characters[id];
@@ -2247,16 +2205,6 @@ export const useAppStore = create<AppState>()(
           };
         }),
 
-      importCharacters: (chars) =>
-        set((s) => {
-          const next = { ...s.characters };
-          chars.forEach((c) => {
-            const id = c.id || uid();
-            next[id] = syncCharacterFeatures({ ...c, id }, s.library);
-          });
-          return { characters: next };
-        }),
-
       importBundle: (raw, mode) => {
         const s = get();
         let charactersImported = 0;
@@ -2439,11 +2387,6 @@ export const useAppStore = create<AppState>()(
           next = syncCharacterSpells(next, s.library);
           return { characters: { ...s.characters, [characterId]: touch(next) } };
         }),
-
-      resetGlossary: () =>
-        set((s) => ({
-          library: { ...s.library, glossary: mergeById(s.library.glossary, SEED_GLOSSARY) },
-        })),
 
       resetLibraryCategory: (category) =>
         set((s) => {

@@ -18,14 +18,14 @@ import {
 } from '@/lib/types';
 import { SKILLS, formatSpellChoiceConstraints } from '@/lib/rules';
 import { getToolChoicesForCategory } from '@/lib/srd';
-import { buildGlossaryMap, type GlossaryEntry } from '@/lib/glossary';
+import { buildGlossaryMap } from '@/lib/glossary';
 import {
   KeywordText,
   extractReferencedEntries,
   useChoicePreviewMode,
   ChoicePreviewModeToggle,
-  FloatingEntryPopover,
 } from '@/components/KeywordText';
+import { ReferencedRulesPreview } from '@/components/ReferencedRulesPreview';
 import { cn } from '@/lib/utils';
 import {
   Backpack,
@@ -39,7 +39,6 @@ import {
   Sparkles,
   Swords,
   Wand2,
-  X,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -538,9 +537,6 @@ export const BackgroundPickerDialog = ({
                       {previewBg.features.map((feat) => {
                         const refEntries = extractReferencedEntries(feat.description, glossaryMap);
                         const activeRefKey = expandedRefs[feat.id] ?? null;
-                        const activeRefEntry: GlossaryEntry | undefined = activeRefKey
-                          ? refEntries.find((e) => e.id === activeRefKey)
-                          : undefined;
                         const spellChoices = (feat.grants ?? []).filter(
                           (g) => g.kind === 'spell-choice',
                         );
@@ -596,71 +592,14 @@ export const BackgroundPickerDialog = ({
                               </div>
                             )}
 
-                            {refEntries.length > 0 && (
-                              <div className="pt-1 border-t border-ink/15 space-y-1.5">
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span className="text-[0.6rem] uppercase tracking-wider text-ink-faded mr-1">
-                                    Referenced Rules ({previewMode === 'hover' ? 'hover' : 'click'}):
-                                  </span>
-                                  {refEntries.map((entry) => {
-                                    const isOpen =
-                                      previewMode === 'expand' && activeRefKey === entry.id;
-                                    const pill = (
-                                      <button
-                                        key={entry.id}
-                                        type="button"
-                                        onClick={() => {
-                                          if (previewMode === 'expand') {
-                                            setExpandedRefs((prev) => ({
-                                              ...prev,
-                                              [feat.id]: prev[feat.id] === entry.id ? null : entry.id,
-                                            }));
-                                          }
-                                        }}
-                                        className={cn(
-                                          'inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-[0.65rem] font-display transition-colors',
-                                          isOpen
-                                            ? 'border-oxblood bg-oxblood text-primary-foreground'
-                                            : 'border-ink/30 bg-parchment text-ink hover:bg-secondary',
-                                        )}
-                                      >
-                                        <BookOpen className="h-2.5 w-2.5" />
-                                        {entry.name}
-                                      </button>
-                                    );
-                                    return previewMode === 'hover' ? (
-                                      <FloatingEntryPopover key={entry.id} entry={entry}>
-                                        {pill}
-                                      </FloatingEntryPopover>
-                                    ) : (
-                                      pill
-                                    );
-                                  })}
-                                </div>
-
-                                {previewMode === 'expand' && activeRefEntry && (
-                                  <div className="rounded-sm border border-oxblood/40 bg-parchment p-2.5 text-xs space-y-1">
-                                    <div className="flex items-center justify-between">
-                                      <span className="font-display font-semibold text-oxblood-deep">
-                                        {activeRefEntry.name}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setExpandedRefs((prev) => ({ ...prev, [feat.id]: null }))
-                                        }
-                                        className="text-ink-faded hover:text-ink"
-                                      >
-                                        <X className="h-3.5 w-3.5" />
-                                      </button>
-                                    </div>
-                                    <div className="text-ink whitespace-pre-wrap leading-relaxed">
-                                      <KeywordText text={activeRefEntry.description} />
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            )}
+                            <ReferencedRulesPreview
+                              entries={refEntries}
+                              previewMode={previewMode}
+                              activeEntryId={activeRefKey}
+                              onSelectEntryId={(nextId) =>
+                                setExpandedRefs((prev) => ({ ...prev, [feat.id]: nextId }))
+                              }
+                            />
                           </div>
                         );
                       })}
