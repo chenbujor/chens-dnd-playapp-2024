@@ -704,8 +704,9 @@ export const CharacterCreatorDialog = ({
   const cycleSkill = (skillId: string) => {
     setSkills((prev) => {
       const cur = prev[skillId] ?? 'none';
-      const next = cur === 'none' ? 'prof' : cur === 'prof' ? 'expert' : 'none';
-      const copy = { ...prev, [skillId]: next };
+      const next: 'none' | 'prof' | 'expert' =
+        cur === 'none' ? 'prof' : cur === 'prof' ? 'expert' : 'none';
+      const copy: Record<string, 'none' | 'prof' | 'expert'> = { ...prev, [skillId]: next };
       if (next === 'none') delete copy[skillId];
       return copy;
     });

@@ -2697,16 +2697,16 @@ export const GrimoireView = ({ character: c, derived: d }: Props) => {
                                   {!isOrphaned &&
                                     getSpellFreeUsePools(sp).map((pool) => (
                                       <span
-                                        key={pool.id}
+                                        key={pool.key}
                                         className={cn(
                                           'rounded-sm border px-1.5 py-0.2 text-[0.6rem] font-semibold uppercase tracking-wider',
-                                          pool.isAtWill || pool.remaining > 0
+                                          pool.atWill || pool.remaining > 0
                                             ? 'border-forest/50 bg-forest/10 text-forest'
                                             : 'border-ink/25 bg-parchment text-ink-faded',
                                         )}
                                         title={`Free cast from ${pool.sourceName}`}
                                       >
-                                        ✦ {pool.isAtWill ? 'Free: At-Will' : `Free ${pool.remaining}/${pool.max}`}
+                                        ✦ {pool.atWill ? 'Free: At-Will' : `Free ${pool.remaining}/${pool.max}`}
                                       </span>
                                     ))}
                                   {isOrphaned && (

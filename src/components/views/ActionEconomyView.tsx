@@ -89,6 +89,14 @@ interface Entry {
     remaining: number;
     max: number;
   };
+  itemChargeSpend?: {
+    itemId: string;
+    itemName: string;
+    used: number;
+    max: number;
+    reset?: Character['inventory'][number]['reset'];
+    resetLabel?: string;
+  };
   onEditDescription?: (newText: string, saveToLib: boolean) => void;
 }
 
@@ -121,6 +129,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   const setGrantUsed = useAppStore((s) => s.setGrantUsed);
   const setSpecialResourceUsed = useAppStore((s) => s.setSpecialResourceUsed);
   const setSpellFreeUsed = useAppStore((s) => s.setSpellFreeUsed);
+  const setItemUsed = useAppStore((s) => s.setItemUsed);
   const addLibraryEntry = useAppStore((s) => s.addLibraryEntry);
   const sheetEditMode = useAppStore((s) => s.sheetEditMode);
   const saveBasicActionEdit = useAppStore((s) => s.saveBasicActionEdit);
@@ -129,10 +138,34 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
   const saveSpellEdit = useAppStore((s) => s.saveSpellEdit);
   const [editingActionId, setEditingActionId] = useState<string | null>(null);
   const [showSources, setShowSources] = useState(false);
+  const [chargeSpendAmt, setChargeSpendAmt] = useState<Record<string, number>>({});
   const availableResources = useMemo(
     () => d.specialResources.map((r) => ({ id: r.id, name: r.name })),
     [d.specialResources],
   );
+
+  const buildItemChargeSpend = (
+    itemId: string | undefined,
+  ): Entry['itemChargeSpend'] => {
+    if (!itemId) return undefined;
+    const item = (c.inventory ?? []).find((i) => i.id === itemId);
+    if (!item?.usesFormula) return undefined;
+    const max = evalFormula(item.usesFormula, {
+      pb: d.pb,
+      level: c.level,
+      abilities: d.effectiveAbilities,
+    });
+    if (max <= 0) return undefined;
+    const used = Math.max(0, Math.min(max, item.used ?? 0));
+    return {
+      itemId: item.id,
+      itemName: item.name,
+      used,
+      max,
+      reset: item.reset,
+      resetLabel: item.resetLabel,
+    };
+  };
 
   const patchUiPrefs = (patch: Partial<NonNullable<Character['uiPrefs']>>) => {
     updateCharacter(c.id, { uiPrefs: { ...(c.uiPrefs ?? {}), ...patch } });
@@ -335,6 +368,7 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       detail: `Atk ${formatMod(atk)} · ${dmgText} ${w.damageType}${rangeText ? ` · ${rangeText}` : ''}`,
       meta: buffTags.length > 0 ? buffTags.join(' · ') : it.notes,
       resourceSpend: w.resourceCost ? buildResourceSpend(weaponRes, w.resourceCost.amount) : undefined,
+      itemChargeSpend: buildItemChargeSpend(it.id),
       description: it.description,
       onEditDescription: (newText, saveToLib) =>
         saveItemEdit(c.id, it.id, { description: newText }, saveToLib),
@@ -550,6 +584,10 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       detail: customDetail,
       meta: parts.join(' · ') || undefined,
       resourceSpend,
+      itemChargeSpend:
+        a.grantRef?.kind === 'item'
+          ? buildItemChargeSpend(a.grantRef.sourceId)
+          : undefined,
       description: a.description,
       onEditDescription: a.grantRef
         ? (newText, saveToLib) =>
@@ -761,6 +799,8 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
       hoverSource,
       meta: parts.join(' · '),
       resourceSpend: s.resourceCost ? buildResourceSpend(spellRes, s.resourceCost.amount) : undefined,
+      itemChargeSpend:
+        srcKind === 'item' ? buildItemChargeSpend(srcId) : undefined,
       description: s.description,
       onEditDescription: (newText, saveToLib) =>
         saveSpellEdit(c.id, s.id, { name: s.name, description: newText }, saveToLib),
@@ -1618,6 +1658,85 @@ export const ActionEconomyView = ({ character: c, derived: d }: Props) => {
                                           </button>
                                         </div>
                                       )}
+                                      {e.itemChargeSpend && (() => {
+                                        const cs = e.itemChargeSpend;
+                                        const remaining = Math.max(0, cs.max - cs.used);
+                                        const rawAmt = chargeSpendAmt[e.key] ?? 1;
+                                        const amt = remaining > 0
+                                          ? Math.max(1, Math.min(remaining, rawAmt))
+                                          : 1;
+                                        return (
+                                          <div
+                                            className="mt-1.5 flex items-center gap-2 flex-wrap"
+                                            onClick={(ev) => ev.stopPropagation()}
+                                          >
+                                            <Pips
+                                              total={cs.max}
+                                              used={cs.used}
+                                              onChange={(u) => setItemUsed(c.id, cs.itemId, u)}
+                                            />
+                                            <div className="inline-flex items-center rounded-sm border border-oxblood/45 bg-oxblood/10 overflow-hidden">
+                                              {remaining > 1 && (
+                                                <>
+                                                  <button
+                                                    type="button"
+                                                    disabled={amt <= 1}
+                                                    onClick={() =>
+                                                      setChargeSpendAmt((prev) => ({
+                                                        ...prev,
+                                                        [e.key]: Math.max(1, amt - 1),
+                                                      }))
+                                                    }
+                                                    className="px-1.5 py-0.5 text-[0.68rem] font-bold text-oxblood-deep hover:bg-oxblood/20 disabled:opacity-35 transition-colors"
+                                                    title="Decrease charges to spend"
+                                                  >
+                                                    −
+                                                  </button>
+                                                  <span className="px-1 text-[0.65rem] font-mono font-semibold text-oxblood-deep select-none border-x border-oxblood/25">
+                                                    {amt}
+                                                  </span>
+                                                  <button
+                                                    type="button"
+                                                    disabled={amt >= remaining}
+                                                    onClick={() =>
+                                                      setChargeSpendAmt((prev) => ({
+                                                        ...prev,
+                                                        [e.key]: Math.min(remaining, amt + 1),
+                                                      }))
+                                                    }
+                                                    className="px-1.5 py-0.5 text-[0.68rem] font-bold text-oxblood-deep hover:bg-oxblood/20 disabled:opacity-35 transition-colors"
+                                                    title="Increase charges to spend"
+                                                  >
+                                                    +
+                                                  </button>
+                                                </>
+                                              )}
+                                              <button
+                                                type="button"
+                                                disabled={remaining < 1}
+                                                onClick={() => {
+                                                  const nextUsed = Math.min(cs.max, cs.used + amt);
+                                                  setItemUsed(c.id, cs.itemId, nextUsed);
+                                                }}
+                                                className={cn(
+                                                  'px-2 py-0.5 text-[0.65rem] font-display font-semibold text-oxblood-deep hover:bg-oxblood/20 disabled:opacity-40 transition-colors',
+                                                  remaining > 1 && 'border-l border-oxblood/30',
+                                                )}
+                                              >
+                                                Spend {amt} {amt === 1 ? 'Charge' : 'Charges'}
+                                              </button>
+                                            </div>
+                                            <span className="text-[0.62rem] uppercase tracking-wider text-ink-faded">
+                                              {remaining}/{cs.max} left
+                                              {cs.resetLabel
+                                                ? ` · ${cs.resetLabel}`
+                                                : cs.reset && cs.reset !== 'none'
+                                                ? ` · ${cs.reset} rest`
+                                                : ''}
+                                            </span>
+                                          </div>
+                                        );
+                                      })()}
                                       {e.grantUses?.formula && (e.grantRef || e.spellFreeId) && (() => {
                                         const maxUses = evalFormula(e.grantUses.formula!, {
                                           pb: d.pb,

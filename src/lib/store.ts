@@ -238,12 +238,9 @@ export function syncCharacterSpells(c: Character, library: Library): Character {
     const effLvl = src.sourceType === 'class' ? (c.level ?? 1) : Math.max(1, c.level ?? 1);
     for (const g of src.grants) {
       if ((g.level ?? 1) > effLvl) continue;
+      if (g.kind !== 'spell' && g.kind !== 'spell-choice') continue;
       const targetSpellId =
-        g.kind === 'spell'
-          ? g.librarySpellId
-          : g.kind === 'spell-choice'
-          ? g.chosenSpellId
-          : undefined;
+        g.kind === 'spell' ? g.librarySpellId : g.chosenSpellId;
       if (!targetSpellId) continue;
 
       const tmpl = libSpells.find(

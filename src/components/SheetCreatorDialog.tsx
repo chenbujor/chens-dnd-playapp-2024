@@ -129,7 +129,7 @@ export const SheetCreatorDialog = ({
       out.push({ id: r.id, name: r.name });
     }
     for (const f of character?.features ?? []) {
-      if (!f.usesFormula && !(f.usesByLevel && f.usesByLevel.length > 0)) continue;
+      if (!f.usesFormula) continue;
       if (seen.has(f.id)) continue;
       seen.add(f.id);
       out.push({ id: f.id, name: f.name });

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type {
   Character,
   CharacterNotesData,
@@ -38,7 +38,9 @@ import {
   X,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { InvestigationBoardView } from './InvestigationBoardView';
+const InvestigationBoardView = lazy(() =>
+  import('./InvestigationBoardView').then((m) => ({ default: m.InvestigationBoardView })),
+);
 
 interface Props {
   character: Character;
@@ -1057,7 +1059,15 @@ export const NotesView = ({ character: c }: Props) => {
       </div>
 
       {viewMode === 'board' ? (
-        <InvestigationBoardView character={c} />
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm font-display text-ink-faded">
+              Loading Investigation Board…
+            </div>
+          }
+        >
+          <InvestigationBoardView character={c} />
+        </Suspense>
       ) : (
       <>
       {/* Always-Draggable Masonry Notes Layout (Zero Row Gaps + Live Drag Preview) */}

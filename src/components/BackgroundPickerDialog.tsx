@@ -539,7 +539,7 @@ export const BackgroundPickerDialog = ({
                         const refEntries = extractReferencedEntries(feat.description, glossaryMap);
                         const activeRefKey = expandedRefs[feat.id] ?? null;
                         const activeRefEntry: GlossaryEntry | undefined = activeRefKey
-                          ? refEntries.find((e) => e.key === activeRefKey)
+                          ? refEntries.find((e) => e.id === activeRefKey)
                           : undefined;
                         const spellChoices = (feat.grants ?? []).filter(
                           (g) => g.kind === 'spell-choice',
@@ -604,16 +604,16 @@ export const BackgroundPickerDialog = ({
                                   </span>
                                   {refEntries.map((entry) => {
                                     const isOpen =
-                                      previewMode === 'click' && activeRefKey === entry.key;
+                                      previewMode === 'expand' && activeRefKey === entry.id;
                                     const pill = (
                                       <button
-                                        key={entry.key}
+                                        key={entry.id}
                                         type="button"
                                         onClick={() => {
-                                          if (previewMode === 'click') {
+                                          if (previewMode === 'expand') {
                                             setExpandedRefs((prev) => ({
                                               ...prev,
-                                              [feat.id]: prev[feat.id] === entry.key ? null : entry.key,
+                                              [feat.id]: prev[feat.id] === entry.id ? null : entry.id,
                                             }));
                                           }
                                         }}
@@ -629,7 +629,7 @@ export const BackgroundPickerDialog = ({
                                       </button>
                                     );
                                     return previewMode === 'hover' ? (
-                                      <FloatingEntryPopover key={entry.key} entry={entry}>
+                                      <FloatingEntryPopover key={entry.id} entry={entry}>
                                         {pill}
                                       </FloatingEntryPopover>
                                     ) : (
@@ -638,7 +638,7 @@ export const BackgroundPickerDialog = ({
                                   })}
                                 </div>
 
-                                {previewMode === 'click' && activeRefEntry && (
+                                {previewMode === 'expand' && activeRefEntry && (
                                   <div className="rounded-sm border border-oxblood/40 bg-parchment p-2.5 text-xs space-y-1">
                                     <div className="flex items-center justify-between">
                                       <span className="font-display font-semibold text-oxblood-deep">

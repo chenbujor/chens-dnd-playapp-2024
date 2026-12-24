@@ -17,6 +17,29 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { KeywordText } from '@/components/KeywordText';
 import { BoardSketchModal } from './BoardSketchModal';
+import {
+  ATTITUDE_STYLES,
+  CARD_MIN_H,
+  CARD_W,
+  EDGE_COLORS,
+  GROUP_HEADER_H,
+  MEMBER_GAP,
+  MEMBER_H,
+  NESTED_STACK_PAD_BOTTOM,
+  NESTED_STACK_PAD_TOP,
+  ORG_KINDS,
+  STACK_PAD_BOTTOM,
+  STACK_PAD_TOP,
+  ZONE_COLORS,
+  compressBoardImageBlob,
+  pointInPolygon,
+  type ResolvedNodeInfo,
+} from './investigationBoard/constants';
+import { PushpinSvg } from './investigationBoard/PushpinSvg';
+import { BoardMinimap } from './investigationBoard/BoardMinimap';
+import { BoardLightbox } from './investigationBoard/BoardLightbox';
+import { BoardLeftDrawer } from './investigationBoard/BoardLeftDrawer';
+import { BoardEdgesLayer } from './investigationBoard/BoardEdgesLayer';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import {
@@ -56,172 +79,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 
-function pointInPolygon(px: number, py: number, pts: { x: number; y: number }[]): boolean {
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const xi = pts[i].x;
-    const yi = pts[i].y;
-    const xj = pts[j].x;
-    const yj = pts[j].y;
-    const intersect = yi > py !== yj > py && px < ((xj - xi) * (py - yi)) / (yj - yi + 1e-9) + xi;
-    if (intersect) inside = !inside;
-  }
-  return inside;
-}
-
-function compressBoardImageBlob(blob: Blob, maxWidth = 1280): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read image'));
-    reader.onload = () => {
-      const img = new window.Image();
-      img.onerror = () => reject(new Error('Invalid image'));
-      img.onload = () => {
-        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(reader.result as string);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        const isPng = blob.type === 'image/png' && blob.size < 250_000;
-        resolve(isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.src = reader.result as string;
-    };
-    reader.readAsDataURL(blob);
-  });
-}
-
 interface Props {
   character: Character;
-}
-
-const CARD_W = 200;
-const CARD_MIN_H = 68;
-const GROUP_HEADER_H = 54;
-const MEMBER_H = 54;
-const MEMBER_GAP = 6;
-const STACK_PAD_TOP = 8;
-const STACK_PAD_BOTTOM = 10;
-const NESTED_STACK_PAD_TOP = 6;
-const NESTED_STACK_PAD_BOTTOM = 6;
-
-const EDGE_COLORS: Record<
-  InvestigationEdgeColor,
-  { label: string; stroke: string; badgeBg: string; badgeBorder: string; badgeText: string; dot: string }
-> = {
-  oxblood: {
-    label: 'Oxblood Red',
-    stroke: '#8b2635',
-    badgeBg: '#f3d87a',
-    badgeBorder: '#8b2635',
-    badgeText: '#2a1f16',
-    dot: '#8b2635',
-  },
-  royal: {
-    label: 'Royal Blue',
-    stroke: '#254e7a',
-    badgeBg: '#dce8f6',
-    badgeBorder: '#254e7a',
-    badgeText: '#1c3554',
-    dot: '#254e7a',
-  },
-  forest: {
-    label: 'Forest Green',
-    stroke: '#2f5d3a',
-    badgeBg: '#d8ecd9',
-    badgeBorder: '#2f5d3a',
-    badgeText: '#1e3e26',
-    dot: '#2f5d3a',
-  },
-  gold: {
-    label: 'Amber Gold',
-    stroke: '#a67608',
-    badgeBg: '#faecc2',
-    badgeBorder: '#a67608',
-    badgeText: '#4a3204',
-    dot: '#b8860b',
-  },
-  ink: {
-    label: 'Dark Ink',
-    stroke: '#2a1f16',
-    badgeBg: '#efe5ce',
-    badgeBorder: '#2a1f16',
-    badgeText: '#2a1f16',
-    dot: '#2a1f16',
-  },
-};
-
-const ZONE_COLORS: Record<
-  InvestigationEdgeColor,
-  { fill: string; border: string; headerBg: string; headerText: string; minimapFill: string }
-> = {
-  forest: {
-    fill: 'rgba(47, 93, 58, 0.09)',
-    border: 'rgba(47, 93, 58, 0.55)',
-    headerBg: 'rgba(47, 93, 58, 0.9)',
-    headerText: '#f7f1e3',
-    minimapFill: 'rgba(47, 93, 58, 0.22)',
-  },
-  royal: {
-    fill: 'rgba(37, 78, 122, 0.09)',
-    border: 'rgba(37, 78, 122, 0.55)',
-    headerBg: 'rgba(37, 78, 122, 0.9)',
-    headerText: '#f7f1e3',
-    minimapFill: 'rgba(37, 78, 122, 0.22)',
-  },
-  gold: {
-    fill: 'rgba(184, 134, 11, 0.11)',
-    border: 'rgba(166, 118, 8, 0.6)',
-    headerBg: 'rgba(146, 102, 6, 0.92)',
-    headerText: '#f7f1e3',
-    minimapFill: 'rgba(184, 134, 11, 0.24)',
-  },
-  oxblood: {
-    fill: 'rgba(139, 38, 53, 0.09)',
-    border: 'rgba(139, 38, 53, 0.55)',
-    headerBg: 'rgba(139, 38, 53, 0.9)',
-    headerText: '#f7f1e3',
-    minimapFill: 'rgba(139, 38, 53, 0.22)',
-  },
-  ink: {
-    fill: 'rgba(42, 31, 22, 0.07)',
-    border: 'rgba(42, 31, 22, 0.45)',
-    headerBg: 'rgba(42, 31, 22, 0.88)',
-    headerText: '#f7f1e3',
-    minimapFill: 'rgba(42, 31, 22, 0.18)',
-  },
-};
-
-const ATTITUDE_STYLES: Record<string, string> = {
-  ally: 'bg-forest/15 text-forest border-forest/40',
-  neutral: 'bg-ink/10 text-ink border-ink/30',
-  enemy: 'bg-oxblood/15 text-oxblood-deep border-oxblood/40',
-  unknown: 'bg-gold/20 text-amber-900 border-amber-700/40',
-};
-
-const ORG_KINDS: { value: NoteOrgItemEntry['kind']; label: string }[] = [
-  { value: 'organization', label: 'Organization' },
-  { value: 'place', label: 'Place' },
-  { value: 'item', label: 'Item / Clue' },
-  { value: 'quest', label: 'Quest' },
-  { value: 'other', label: 'Other' },
-];
-
-interface ResolvedNodeInfo {
-  title: string;
-  subtitle?: string;
-  notes?: string;
-  badge: string;
-  badgeCls: string;
-  imageUrl?: string;
-  missing?: boolean;
 }
 
 export const InvestigationBoardView = ({ character: c }: Props) => {
@@ -3829,297 +3688,32 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
       >
         {/* Left Pin / Create Floating Overlay Drawer (Edit Mode) */}
         {sheetEditMode && showPinTray && (
-          <aside className="absolute left-0 top-0 bottom-0 z-30 w-64 max-w-[85vw] border-r border-ink/30 bg-parchment-light/95 shadow-xl flex flex-col overflow-hidden">
-            <div className="p-2 border-b border-ink/15 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="font-display text-xs text-oxblood-deep">Pin or Create Cards</span>
-                <button
-                  type="button"
-                  onClick={() => setShowPinTray(false)}
-                  className="text-ink-faded hover:text-ink"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <div className="grid grid-cols-2 gap-1">
-                <button
-                  type="button"
-                  onClick={() => setCreatingCustom('custom')}
-                  className="rounded-sm border border-amber-700/40 bg-gold/15 px-1.5 py-1 text-[0.65rem] font-display text-ink hover:bg-gold/25 flex items-center justify-center gap-1"
-                >
-                  <StickyNote className="h-3 w-3" /> Board Card
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreatingCustom('group')}
-                  className="rounded-sm border border-oxblood/45 bg-oxblood/10 px-1.5 py-1 text-[0.65rem] font-display text-oxblood-deep hover:bg-oxblood/20 flex items-center justify-center gap-1"
-                >
-                  <Layers className="h-3 w-3" /> Group Stack
-                </button>
-                <button
-                  type="button"
-                  onClick={() => createZoneAtCenter()}
-                  className="col-span-2 rounded-sm border border-forest/50 bg-forest/12 px-1.5 py-1 text-[0.65rem] font-display text-forest hover:bg-forest/20 flex items-center justify-center gap-1"
-                  title="Add a resizable spatial backdrop region (e.g. City, District, Tavern) beneath cards & groups"
-                >
-                  <MapIcon className="h-3 w-3" /> + Place / Spatial Zone
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreatingCustom('person')}
-                  className="rounded-sm border border-ink/30 bg-parchment px-1.5 py-1 text-[0.65rem] font-display text-ink hover:bg-secondary flex items-center justify-center gap-1"
-                >
-                  <Users className="h-3 w-3" /> + Person
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCreatingCustom('org')}
-                  className="rounded-sm border border-ink/30 bg-parchment px-1.5 py-1 text-[0.65rem] font-display text-ink hover:bg-secondary flex items-center justify-center gap-1"
-                >
-                  <Plus className="h-3 w-3" /> + Org/Place
-                </button>
-                <button
-                  type="button"
-                  onClick={() => picFileInputRef.current?.click()}
-                  className="rounded-sm border border-ink/30 bg-parchment px-1.5 py-1 text-[0.65rem] font-display text-ink hover:bg-secondary flex items-center justify-center gap-1"
-                  title="Upload picture(s) to pin on the board (you can also Ctrl+V paste or drop image files onto the board!)"
-                >
-                  <Upload className="h-3 w-3" /> + Picture
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSketchModal({})}
-                  className="rounded-sm border border-ink/30 bg-parchment px-1.5 py-1 text-[0.65rem] font-display text-ink hover:bg-secondary flex items-center justify-center gap-1"
-                  title="Open Drawing Pad to draw a picture and pin it"
-                >
-                  <PenTool className="h-3 w-3" /> + Draw
-                </button>
-                <input
-                  ref={picFileInputRef}
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    const files = e.target.files;
-                    if (files) {
-                      Array.from(files).forEach((f) => {
-                        void addPictureFromBlob(f, f.name.replace(/\.[^.]+$/, ''));
-                      });
-                    }
-                    e.target.value = '';
-                  }}
-                />
-              </div>
-              {creatingCustom && (
-                <div className="rounded-sm border border-oxblood/35 bg-parchment p-2 space-y-1.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="font-display text-[0.68rem] uppercase text-oxblood-deep">
-                      New{' '}
-                      {creatingCustom === 'custom'
-                        ? 'Board-Only Card'
-                        : creatingCustom === 'group'
-                        ? 'Group Stack'
-                        : creatingCustom === 'person'
-                        ? 'Synced Person'
-                        : 'Synced Org / Place'}
-                    </span>
-                    <button type="button" onClick={() => setCreatingCustom(null)} className="text-ink-faded hover:text-ink">
-                      <X className="h-3 w-3" />
-                    </button>
-                  </div>
-                  <Input
-                    value={draftTitle}
-                    onChange={(e) => setDraftTitle(e.target.value)}
-                    placeholder="Title / Name"
-                    className="h-7 text-xs bg-parchment-light"
-                    autoFocus
-                  />
-                  {creatingCustom === 'org' ? (
-                    <select
-                      value={draftOrgKind}
-                      onChange={(e) => setDraftOrgKind(e.target.value as NoteOrgItemEntry['kind'])}
-                      className="h-7 w-full rounded-sm border border-ink/35 bg-parchment-light px-1.5 text-xs"
-                    >
-                      {ORG_KINDS.map((k) => (
-                        <option key={k.value} value={k.value}>
-                          {k.label}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <Input
-                      value={draftSubtitle}
-                      onChange={(e) => setDraftSubtitle(e.target.value)}
-                      placeholder={creatingCustom === 'person' ? 'Role / Title (optional)' : 'Short subtitle (optional)'}
-                      className="h-7 text-xs bg-parchment-light"
-                    />
-                  )}
-                  <textarea
-                    value={draftNotes}
-                    onChange={(e) => setDraftNotes(e.target.value)}
-                    placeholder="Notes / details (optional)"
-                    rows={2}
-                    className="w-full rounded-sm border border-ink/30 bg-parchment-light px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-oxblood"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={handleCreateCard}
-                    disabled={!draftTitle.trim()}
-                    className="h-7 w-full bg-oxblood text-primary-foreground font-display text-xs"
-                  >
-                    Add to Board
-                  </Button>
-                </div>
-              )}
-              <Input
-                value={trayFilter}
-                onChange={(e) => setTrayFilter(e.target.value)}
-                placeholder="Filter existing notes..."
-                className="h-7 text-xs bg-parchment"
-              />
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-2 space-y-3 text-xs">
-              {/* People */}
-              <div>
-                <div className="text-[0.62rem] font-display uppercase tracking-wider text-oxblood-deep mb-1">
-                  People ({people.length})
-                </div>
-                {people.length === 0 ? (
-                  <p className="text-[0.68rem] italic text-ink-faded">No people yet.</p>
-                ) : (
-                  <div className="space-y-1">
-                    {people
-                      .filter((p) => !trayQ || p.name.toLowerCase().includes(trayQ))
-                      .map((p) => {
-                        const pinned = pinnedRefSet.has(`person:${p.id}`);
-                        return (
-                          <button
-                            key={p.id}
-                            type="button"
-                            draggable
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData(
-                                'application/x-codex-pin',
-                                JSON.stringify({ kind: 'person', refId: p.id }),
-                              );
-                              e.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            onClick={() => pinExisting('person', p.id)}
-                            title="Drag onto canvas to place, or click to pin/jump"
-                            className={cn(
-                              'w-full rounded-sm border px-2 py-1 text-left flex items-center justify-between gap-1.5 transition-colors cursor-grab active:cursor-grabbing',
-                              pinned
-                                ? 'border-forest/35 bg-forest/10 text-forest'
-                                : 'border-ink/20 bg-parchment hover:border-oxblood/45',
-                            )}
-                          >
-                            <span className="flex items-center gap-1 min-w-0">
-                              <GripVertical className="h-3 w-3 shrink-0 opacity-50" />
-                              <span className="truncate font-display text-[0.72rem]">{p.name}</span>
-                            </span>
-                            <span className="text-[0.6rem] shrink-0">{pinned ? 'Jump' : '+ Pin'}</span>
-                          </button>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-
-              {/* Orgs / Places / Items / Quests */}
-              <div>
-                <div className="text-[0.62rem] font-display uppercase tracking-wider text-oxblood-deep mb-1">
-                  Orgs, Places &amp; Stuff ({orgsAndStuff.length})
-                </div>
-                {orgsAndStuff.length === 0 ? (
-                  <p className="text-[0.68rem] italic text-ink-faded">No entries yet.</p>
-                ) : (
-                  <div className="space-y-1">
-                    {orgsAndStuff
-                      .filter((o) => !trayQ || o.name.toLowerCase().includes(trayQ))
-                      .map((o) => {
-                        const pinned = pinnedRefSet.has(`org:${o.id}`);
-                        return (
-                          <button
-                            key={o.id}
-                            type="button"
-                            draggable
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData(
-                                'application/x-codex-pin',
-                                JSON.stringify({ kind: 'org', refId: o.id }),
-                              );
-                              e.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            onClick={() => pinExisting('org', o.id)}
-                            title="Drag onto canvas to place, or click to pin/jump"
-                            className={cn(
-                              'w-full rounded-sm border px-2 py-1 text-left flex items-center justify-between gap-1.5 transition-colors cursor-grab active:cursor-grabbing',
-                              pinned
-                                ? 'border-forest/35 bg-forest/10 text-forest'
-                                : 'border-ink/20 bg-parchment hover:border-oxblood/45',
-                            )}
-                          >
-                            <span className="flex items-center gap-1 min-w-0">
-                              <GripVertical className="h-3 w-3 shrink-0 opacity-50" />
-                              <span className="truncate font-display text-[0.72rem]">{o.name}</span>
-                            </span>
-                            <span className="text-[0.6rem] shrink-0">{pinned ? 'Jump' : '+ Pin'}</span>
-                          </button>
-                        );
-                      })}
-                  </div>
-                )}
-              </div>
-
-              {/* Pictures */}
-              {images.length > 0 && (
-                <div>
-                  <div className="text-[0.62rem] font-display uppercase tracking-wider text-oxblood-deep mb-1">
-                    Pictures ({images.length})
-                  </div>
-                  <div className="space-y-1">
-                    {images
-                      .filter((i) => !trayQ || (i.title ?? 'picture').toLowerCase().includes(trayQ))
-                      .map((img) => {
-                        const pinned = pinnedRefSet.has(`image:${img.id}`);
-                        return (
-                          <button
-                            key={img.id}
-                            type="button"
-                            draggable
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData(
-                                'application/x-codex-pin',
-                                JSON.stringify({ kind: 'image', refId: img.id }),
-                              );
-                              e.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            onClick={() => pinExisting('image', img.id)}
-                            title="Drag onto canvas to place, or click to pin/jump"
-                            className={cn(
-                              'w-full rounded-sm border px-2 py-1 text-left flex items-center justify-between gap-1.5 transition-colors cursor-grab active:cursor-grabbing',
-                              pinned
-                                ? 'border-forest/35 bg-forest/10 text-forest'
-                                : 'border-ink/20 bg-parchment hover:border-oxblood/45',
-                            )}
-                          >
-                            <span className="truncate font-display text-[0.72rem] flex items-center gap-1">
-                              <GripVertical className="h-3 w-3 shrink-0 opacity-50" />
-                              <ImageIcon className="h-3 w-3 shrink-0" />
-                              {img.title || 'Picture'}
-                            </span>
-                            <span className="text-[0.6rem] shrink-0">{pinned ? 'Jump' : '+ Pin'}</span>
-                          </button>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-            </div>
-          </aside>
+          <BoardLeftDrawer
+            creatingCustom={creatingCustom}
+            setCreatingCustom={setCreatingCustom}
+            draftTitle={draftTitle}
+            setDraftTitle={setDraftTitle}
+            draftSubtitle={draftSubtitle}
+            setDraftSubtitle={setDraftSubtitle}
+            draftNotes={draftNotes}
+            setDraftNotes={setDraftNotes}
+            draftOrgKind={draftOrgKind}
+            setDraftOrgKind={setDraftOrgKind}
+            trayFilter={trayFilter}
+            setTrayFilter={setTrayFilter}
+            trayQ={trayQ}
+            people={people}
+            orgsAndStuff={orgsAndStuff}
+            images={images}
+            pinnedRefSet={pinnedRefSet}
+            picFileInputRef={picFileInputRef}
+            onClose={() => setShowPinTray(false)}
+            onCreateZone={() => createZoneAtCenter()}
+            onCreateCard={handleCreateCard}
+            onOpenSketch={() => setSketchModal({})}
+            onAddPictureFromBlob={addPictureFromBlob}
+            onPinExisting={pinExisting}
+          />
         )}
 
         {/* Unbounded Pan & Zoom Canvas */}
@@ -4604,27 +4198,7 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
                           isPulsing && 'ring-4 ring-gold rounded-full animate-pulse',
                         )}
                       >
-                        <svg viewBox="0 0 28 28" className="h-full w-full block overflow-visible">
-                          {/* Soft cast shadow on the board */}
-                          <ellipse cx="16.5" cy="15.8" rx="4.2" ry="1.8" transform="rotate(-18 16.5 15.8)" fill="#2a1f16" opacity="0.28" />
-
-                          {/* Pinhole & metallic needle entering exact center (14,14) */}
-                          <circle cx="14" cy="14" r="1.4" fill="#2a1f16" opacity="0.65" />
-                          <line x1="14" y1="14" x2="18.2" y2="8.8" stroke="#cbd5e1" strokeWidth="2" strokeLinecap="round" />
-                          <line x1="14" y1="14" x2="18.2" y2="8.8" stroke="#475569" strokeWidth="0.7" strokeLinecap="round" />
-
-                          {/* Angled 3D pushpin collar, barrel & domed head */}
-                          <g transform="translate(19.6, 7.2) rotate(38)">
-                            {/* Lower flange */}
-                            <ellipse cx="0" cy="2.1" rx="4.8" ry="2" fill={tackColor} stroke="#f7f1e3" strokeWidth="0.8" />
-                            {/* Narrow waist / grip */}
-                            <rect x="-2.4" y="-2.4" width="4.8" height="4.4" rx="1.1" fill={tackColor} />
-                            {/* Top domed head */}
-                            <ellipse cx="0" cy="-2.6" rx="5.5" ry="2.5" fill={tackColor} stroke="#f7f1e3" strokeWidth="0.95" />
-                            {/* Specular highlight */}
-                            <ellipse cx="-1.5" cy="-3.2" rx="1.9" ry="0.8" fill="#ffffff" opacity="0.58" />
-                          </g>
-                        </svg>
+                        <PushpinSvg tackColor={tackColor} />
                       </div>
                       {sheetEditMode && !connectingFromId && !connectingFromIds && (
                         <button
@@ -5130,304 +4704,70 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
             })}
 
             {/* SVG Red-String Connections Layer */}
-            <svg
-              className="pointer-events-none absolute left-0 top-0 overflow-visible z-30"
-              width="1"
-              height="1"
-            >
-              <defs>
-                {(Object.keys(EDGE_COLORS) as InvestigationEdgeColor[]).map((ck) => (
-                  <marker
-                    key={ck}
-                    id={`arrow-${ck}`}
-                    viewBox="0 0 10 10"
-                    refX="8"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 1 L 10 5 L 0 9 z" fill={EDGE_COLORS[ck].stroke} />
-                  </marker>
-                ))}
-              </defs>
-
-              {visibleEdges.map((edge) => {
-                // First pass anchor lookup to determine left/right side for stacked members
-                const roughA = getNodeAnchor(edge.fromNodeId);
-                const roughB = getNodeAnchor(edge.toNodeId);
-                if (!roughA || !roughB) return null;
-                const a = getNodeAnchor(edge.fromNodeId, roughB.x) ?? roughA;
-                const b = getNodeAnchor(edge.toNodeId, roughA.x) ?? roughB;
-
-                const isEdgeOld = Boolean(edge.old || isNodeOld(edge.fromNodeId) || isNodeOld(edge.toNodeId));
-                const colorKey: InvestigationEdgeColor = isEdgeOld ? 'royal' : (edge.color ?? 'oxblood');
-                const palette = EDGE_COLORS[colorKey] ?? EDGE_COLORS.oxblood;
-                const isSelected = selectedEdgeId === edge.id;
-                const isHovered = hoveredEdgeId === edge.id;
-                const curveOffset = edgeCurveOffsets.get(edge.id) ?? 0;
-
-                // Canonical direction so opposite-direction parallel edges bow cleanly apart
-                const canonForward = edge.fromNodeId <= edge.toNodeId;
-                const dxCanon = canonForward ? b.x - a.x : a.x - b.x;
-                const dyCanon = canonForward ? b.y - a.y : a.y - b.y;
-                const len = Math.max(1, Math.hypot(dxCanon, dyCanon));
-                const nx = -dyCanon / len;
-                const ny = dxCanon / len;
-
-                const cx = (a.x + b.x) / 2 + nx * curveOffset;
-                const cy = (a.y + b.y) / 2 + ny * curveOffset;
-                const pathD =
-                  curveOffset === 0
-                    ? `M ${a.x} ${a.y} L ${b.x} ${b.y}`
-                    : `M ${a.x} ${a.y} Q ${cx} ${cy} ${b.x} ${b.y}`;
-
-                // Label position along the line/curve (default 0.5 midpoint, slideable 0.1..0.9)
-                const labelT =
-                  draggingEdgeLabel?.edgeId === edge.id
-                    ? draggingEdgeLabel.t
-                    : Math.max(0.1, Math.min(0.9, edge.labelPos ?? 0.5));
-                const omt = 1 - labelT;
-                const midX =
-                  curveOffset === 0
-                    ? a.x + (b.x - a.x) * labelT
-                    : omt * omt * a.x + 2 * omt * labelT * cx + labelT * labelT * b.x;
-                const midY =
-                  curveOffset === 0
-                    ? a.y + (b.y - a.y) * labelT
-                    : omt * omt * a.y + 2 * omt * labelT * cy + labelT * labelT * b.y;
-                const angleRad = Math.atan2(b.y - a.y, b.x - a.x);
-                let angleDeg = (angleRad * 180) / Math.PI;
-                if (angleDeg > 90 || angleDeg < -90) angleDeg += 180;
-                const attachments = edge.attachedRefs ?? [];
-
-                return (
-                  <g
-                    key={edge.id}
-                    className={cn((edge.old || edge.hidden) && 'opacity-55')}
-                  >
-                    {/* Invisible wide click hit area */}
-                    <path
-                      d={pathD}
-                      fill="none"
-                      stroke="transparent"
-                      strokeWidth={18}
-                      className="pointer-events-auto cursor-pointer"
-                      onMouseEnter={() => setHoveredEdgeId(edge.id)}
-                      onMouseLeave={() => setHoveredEdgeId((cur) => (cur === edge.id ? null : cur))}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setSelectedEdgeId(edge.id);
-                        setSelectedNodeId(null);
-                        setInspectedAttachment(null);
-                      }}
-                    />
-                    {/* Visible string (straight or curved) */}
-                    <path
-                      d={pathD}
-                      fill="none"
-                      stroke={palette.stroke}
-                      strokeWidth={isSelected ? 4.2 : isHovered ? 3.6 : 2.6}
-                      strokeDasharray={edge.style === 'dashed' || edge.old || edge.hidden ? '7 5' : undefined}
-                      markerEnd={
-                        edge.arrow === 'to' || edge.arrow === 'both'
-                          ? `url(#arrow-${colorKey})`
-                          : undefined
-                      }
-                      markerStart={
-                        edge.arrow === 'both' ? `url(#arrow-${colorKey})` : undefined
-                      }
-                      className="pointer-events-none"
-                    />
-                    {/* Anchor pin dots */}
-                    <circle cx={a.x} cy={a.y} r={3.2} fill={palette.stroke} className="pointer-events-none" />
-                    <circle cx={b.x} cy={b.y} r={3.2} fill={palette.stroke} className="pointer-events-none" />
-
-                    {/* Slideable label pill along the connection line */}
-                    {edge.label && (
-                      <g
-                        transform={`translate(${midX}, ${midY}) rotate(${curveOffset === 0 && Math.abs(angleDeg) < 35 ? angleDeg : 0})`}
-                        className={cn(
-                          'pointer-events-auto',
-                          sheetEditMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer',
-                        )}
-                        onMouseEnter={() => setHoveredEdgeId(edge.id)}
-                        onMouseLeave={() => setHoveredEdgeId((cur) => (cur === edge.id ? null : cur))}
-                        onPointerDown={(e) => {
-                          e.stopPropagation();
-                          if (sheetEditMode && e.button === 0) {
-                            edgeLabelDragRef.current = {
-                              edgeId: edge.id,
-                              ax: a.x,
-                              ay: a.y,
-                              cx,
-                              cy,
-                              bx: b.x,
-                              by: b.y,
-                              curved: curveOffset !== 0,
-                              startClientX: e.clientX,
-                              startClientY: e.clientY,
-                              moved: false,
-                            };
-                            canvasRef.current?.setPointerCapture(e.pointerId);
-                          }
-                        }}
-                        onDoubleClick={(e) => {
-                          if (!sheetEditMode) return;
-                          e.stopPropagation();
-                          updateActiveBoard((b) => ({
-                            ...b,
-                            edges: b.edges.map((ed) =>
-                              ed.id === edge.id ? { ...ed, labelPos: 0.5 } : ed,
-                            ),
-                          }));
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (justDraggedNodeRef.current) {
-                            justDraggedNodeRef.current = false;
-                            return;
-                          }
-                          setSelectedEdgeId(edge.id);
-                          setSelectedNodeId(null);
-                          setSelectedZoneId(null);
-                          setInspectedAttachment(null);
-                        }}
-                      >
-                        <title>
-                          {sheetEditMode
-                            ? 'Drag along the line to slide label · Double-click to re-center'
-                            : edge.label}
-                        </title>
-                        <rect
-                          x={-(Math.max(44, edge.label.length * 6.2 + 14)) / 2}
-                          y={-10}
-                          width={Math.max(44, edge.label.length * 6.2 + 14)}
-                          height={20}
-                          rx={3}
-                          fill={palette.badgeBg}
-                          stroke={isSelected ? '#2a1f16' : palette.badgeBorder}
-                          strokeWidth={isSelected ? 2 : 1.2}
-                        />
-                        <text
-                          textAnchor="middle"
-                          dominantBaseline="central"
-                          fill={palette.badgeText}
-                          fontSize="9.5"
-                          fontWeight="700"
-                          letterSpacing="0.04em"
-                          className="font-display uppercase select-none"
-                        >
-                          {edge.label}
-                        </text>
-                      </g>
-                    )}
-
-                    {/* Attached article / item chips riding on the connection */}
-                    {attachments.map((att, aIdx) => {
-                      const attInfo = resolveAttachment(att);
-                      const chipText = `📎 ${attInfo.title}`;
-                      const chipW = Math.max(58, Math.min(165, chipText.length * 5.8 + 14));
-                      const yOff = (edge.label ? 19 : 0) + aIdx * 20;
-                      return (
-                        <g
-                          key={`${att.kind}:${att.refId}`}
-                          transform={`translate(${midX}, ${midY + yOff})`}
-                          className="pointer-events-auto cursor-pointer"
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedEdgeId(edge.id);
-                            setSelectedNodeId(null);
-                            setInspectedAttachment({ att, edgeId: edge.id });
-                          }}
-                        >
-                          <rect
-                            x={-chipW / 2}
-                            y={-9}
-                            width={chipW}
-                            height={18}
-                            rx={3}
-                            fill="#f8f2e4"
-                            stroke="#8b2635"
-                            strokeWidth={1.1}
-                          />
-                          <text
-                            textAnchor="middle"
-                            dominantBaseline="central"
-                            fill="#2a1f16"
-                            fontSize="8.8"
-                            fontWeight="600"
-                            className="font-display select-none"
-                          >
-                            {chipText.length > 24 ? `${chipText.slice(0, 23)}…` : chipText}
-                          </text>
-                        </g>
-                      );
-                    })}
-                  </g>
-                );
-              })}
-
-              {/* Live rubber-band line(s) while connecting */}
-              {connectingFromId && cursorWorld && (() => {
-                const start = getNodeAnchor(connectingFromId, cursorWorld.x);
-                if (!start) return null;
-                return (
-                  <line
-                    x1={start.x}
-                    y1={start.y}
-                    x2={cursorWorld.x}
-                    y2={cursorWorld.y}
-                    stroke="#8b2635"
-                    strokeWidth={2.5}
-                    strokeDasharray="6 4"
-                  />
-                );
-              })()}
-              {connectingFromIds && cursorWorld && connectingFromIds.map((fid) => {
-                const start = getNodeAnchor(fid, cursorWorld.x);
-                if (!start) return null;
-                return (
-                  <line
-                    key={`mass-rubber-${fid}`}
-                    x1={start.x}
-                    y1={start.y}
-                    x2={cursorWorld.x}
-                    y2={cursorWorld.y}
-                    stroke="#8b2635"
-                    strokeWidth={2.2}
-                    strokeDasharray="6 4"
-                  />
-                );
-              })}
-
-              {/* Box Select Marquee */}
-              {boxSelect && (
-                <rect
-                  x={Math.min(boxSelect.x1, boxSelect.x2)}
-                  y={Math.min(boxSelect.y1, boxSelect.y2)}
-                  width={Math.abs(boxSelect.x2 - boxSelect.x1)}
-                  height={Math.abs(boxSelect.y2 - boxSelect.y1)}
-                  fill="rgba(139, 38, 53, 0.12)"
-                  stroke="#8b2635"
-                  strokeWidth={2 / viewport.zoom}
-                  strokeDasharray={`${6 / viewport.zoom} ${4 / viewport.zoom}`}
-                />
-              )}
-
-              {/* Lasso Select Polygon */}
-              {lassoPoints && lassoPoints.length >= 2 && (
-                <polygon
-                  points={lassoPoints.map((p) => `${p.x},${p.y}`).join(' ')}
-                  fill="rgba(139, 38, 53, 0.12)"
-                  stroke="#8b2635"
-                  strokeWidth={2 / viewport.zoom}
-                  strokeDasharray={`${6 / viewport.zoom} ${4 / viewport.zoom}`}
-                />
-              )}
-            </svg>
+            <BoardEdgesLayer
+              visibleEdges={visibleEdges}
+              edgeCurveOffsets={edgeCurveOffsets}
+              selectedEdgeId={selectedEdgeId}
+              hoveredEdgeId={hoveredEdgeId}
+              draggingEdgeLabel={draggingEdgeLabel}
+              sheetEditMode={sheetEditMode}
+              connectingFromId={connectingFromId}
+              connectingFromIds={connectingFromIds}
+              cursorWorld={cursorWorld}
+              boxSelect={boxSelect}
+              lassoPoints={lassoPoints}
+              zoom={viewport.zoom}
+              getNodeAnchor={getNodeAnchor}
+              isNodeOld={isNodeOld}
+              resolveAttachment={resolveAttachment}
+              onHoverEdge={(id) =>
+                setHoveredEdgeId((cur) => (id === null ? (cur ? null : cur) : id))
+              }
+              onSelectEdge={(edgeId) => {
+                setSelectedEdgeId(edgeId);
+                setSelectedNodeId(null);
+                setInspectedAttachment(null);
+              }}
+              onSelectEdgeFromLabel={(edgeId) => {
+                if (justDraggedNodeRef.current) {
+                  justDraggedNodeRef.current = false;
+                  return;
+                }
+                setSelectedEdgeId(edgeId);
+                setSelectedNodeId(null);
+                setSelectedZoneId(null);
+                setInspectedAttachment(null);
+              }}
+              onSelectAttachment={(att, edgeId) => {
+                setSelectedEdgeId(edgeId);
+                setSelectedNodeId(null);
+                setInspectedAttachment({ att, edgeId });
+              }}
+              onStartEdgeLabelDrag={(info) => {
+                edgeLabelDragRef.current = {
+                  edgeId: info.edgeId,
+                  ax: info.ax,
+                  ay: info.ay,
+                  cx: info.cx,
+                  cy: info.cy,
+                  bx: info.bx,
+                  by: info.by,
+                  curved: info.curved,
+                  startClientX: info.clientX,
+                  startClientY: info.clientY,
+                  moved: false,
+                };
+                canvasRef.current?.setPointerCapture(info.pointerId);
+              }}
+              onResetEdgeLabelPos={(edgeId) => {
+                updateActiveBoard((b) => ({
+                  ...b,
+                  edges: b.edges.map((ed) =>
+                    ed.id === edgeId ? { ...ed, labelPos: 0.5 } : ed,
+                  ),
+                }));
+              }}
+            />
           </div>
 
           {/* Floating Multi-Select Action Bar */}
@@ -5576,77 +4916,15 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
           {/* Bottom-Left Minimap */}
           {showMinimap && (
-            <div
-              onPointerDown={(e) => e.stopPropagation()}
-              className="absolute bottom-2.5 left-2.5 z-20 rounded-sm border border-ink/35 bg-parchment-light/95 p-1 shadow-md"
-            >
-              <svg
-                width={156}
-                height={104}
-                viewBox={`${minimapBounds.minX} ${minimapBounds.minY} ${minimapBounds.width} ${minimapBounds.height}`}
-                onClick={handleMinimapClick}
-                className="block cursor-pointer bg-parchment rounded-[2px]"
-              >
-                {/* Spatial Zones */}
-                {visibleZones.map((z) => {
-                  const zc = ZONE_COLORS[z.color ?? 'forest'] ?? ZONE_COLORS.forest;
-                  return (
-                    <rect
-                      key={z.id}
-                      x={z.x}
-                      y={z.y}
-                      width={z.width}
-                      height={z.height}
-                      rx={14}
-                      fill={zc.minimapFill}
-                      stroke={zc.border}
-                      strokeWidth={Math.max(4, minimapBounds.width / 140)}
-                    />
-                  );
-                })}
-                {/* Edges */}
-                {visibleEdges.map((e) => {
-                  const a = getNodeAnchor(e.fromNodeId);
-                  const b = getNodeAnchor(e.toNodeId);
-                  if (!a || !b) return null;
-                  return (
-                    <line
-                      key={e.id}
-                      x1={a.x}
-                      y1={a.y}
-                      x2={b.x}
-                      y2={b.y}
-                      stroke="#8b2635"
-                      strokeOpacity={0.5}
-                      strokeWidth={Math.max(4, minimapBounds.width / 120)}
-                    />
-                  );
-                })}
-                {/* Nodes */}
-                {visibleTopLevelNodes.map((n) => (
-                  <rect
-                    key={n.id}
-                    x={n.x}
-                    y={n.y}
-                    width={CARD_W}
-                    height={n.isGroup ? 110 : 72}
-                    rx={12}
-                    fill={n.id === selectedNodeId ? '#8b2635' : '#2a1f16'}
-                    fillOpacity={n.hidden ? 0.35 : 0.8}
-                  />
-                ))}
-                {/* Camera viewport box */}
-                <rect
-                  x={minimapBounds.camMinX}
-                  y={minimapBounds.camMinY}
-                  width={minimapBounds.camW}
-                  height={minimapBounds.camH}
-                  fill="rgba(139, 38, 53, 0.08)"
-                  stroke="#8b2635"
-                  strokeWidth={Math.max(6, minimapBounds.width / 90)}
-                />
-              </svg>
-            </div>
+            <BoardMinimap
+              minimapBounds={minimapBounds}
+              visibleZones={visibleZones}
+              visibleEdges={visibleEdges}
+              visibleTopLevelNodes={visibleTopLevelNodes}
+              selectedNodeId={selectedNodeId}
+              getNodeAnchor={getNodeAnchor}
+              onMinimapClick={handleMinimapClick}
+            />
           )}
 
           {/* Bottom-Right Toggles: Show Hidden + Show Old Connections */}
@@ -7441,53 +6719,14 @@ export const InvestigationBoardView = ({ character: c }: Props) => {
 
       {/* Lightbox Modal for Enlarged Pictures */}
       {lightboxImage && (
-        <div
-          onClick={() => setLightboxImage(null)}
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative max-w-4xl max-h-[90vh] parchment-card rounded-md p-3 flex flex-col gap-2"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-display text-sm text-ink">{lightboxImage.title}</span>
-              <div className="flex items-center gap-1.5">
-                {lightboxImage.imageId && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      const target = lightboxImage;
-                      setLightboxImage(null);
-                      setSketchModal({ bgImageId: target.imageId, title: target.title });
-                    }}
-                    className="h-7 px-2 text-xs border-ink/30 gap-1"
-                  >
-                    <PenTool className="h-3 w-3" /> Draw Over
-                  </Button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setLightboxImage(null)}
-                  className="rounded p-1 text-ink-faded hover:text-oxblood-deep"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-            </div>
-            <img
-              src={lightboxImage.url}
-              alt={lightboxImage.title}
-              className="max-h-[74vh] max-w-full object-contain rounded-sm"
-            />
-            {lightboxImage.description && (
-              <p className="text-xs text-ink-faded whitespace-pre-wrap px-1">
-                {lightboxImage.description}
-              </p>
-            )}
-          </div>
-        </div>
+        <BoardLightbox
+          image={lightboxImage}
+          onClose={() => setLightboxImage(null)}
+          onDrawOver={(imageId, title) => {
+            setLightboxImage(null);
+            setSketchModal({ bgImageId: imageId, title });
+          }}
+        />
       )}
 
       {/* Drawing Pad Modal (sketch a new picture or draw over an existing one) */}

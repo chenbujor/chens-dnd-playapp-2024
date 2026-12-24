@@ -18,14 +18,29 @@ import {
   Terminal,
   Plus,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { DashboardView } from '@/components/views/DashboardView';
-import { GrimoireView } from '@/components/views/GrimoireView';
-import { ClassicView } from '@/components/views/ClassicView';
-import { EquipmentView } from '@/components/views/EquipmentView';
-import { FeaturesView } from '@/components/views/FeaturesView';
-import { ActionEconomyView } from '@/components/views/ActionEconomyView';
-import { NotesView } from '@/components/views/NotesView';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+
+const DashboardView = lazy(() =>
+  import('@/components/views/DashboardView').then((m) => ({ default: m.DashboardView })),
+);
+const GrimoireView = lazy(() =>
+  import('@/components/views/GrimoireView').then((m) => ({ default: m.GrimoireView })),
+);
+const ClassicView = lazy(() =>
+  import('@/components/views/ClassicView').then((m) => ({ default: m.ClassicView })),
+);
+const EquipmentView = lazy(() =>
+  import('@/components/views/EquipmentView').then((m) => ({ default: m.EquipmentView })),
+);
+const FeaturesView = lazy(() =>
+  import('@/components/views/FeaturesView').then((m) => ({ default: m.FeaturesView })),
+);
+const ActionEconomyView = lazy(() =>
+  import('@/components/views/ActionEconomyView').then((m) => ({ default: m.ActionEconomyView })),
+);
+const NotesView = lazy(() =>
+  import('@/components/views/NotesView').then((m) => ({ default: m.NotesView })),
+);
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { RestControls } from '@/components/RestControls';
@@ -771,13 +786,21 @@ const CharacterPage = () => {
       </header>
 
       <main className="container py-5 animate-fade-in">
-        {view === 'dashboard' && <DashboardView character={character} derived={derived} />}
-        {view === 'features' && <FeaturesView character={character} derived={derived} />}
-        {view === 'equipment' && <EquipmentView character={character} derived={derived} />}
-        {view === 'grimoire' && <GrimoireView character={character} derived={derived} />}
-        {view === 'actions' && <ActionEconomyView character={character} derived={derived} />}
-        {view === 'notes' && <NotesView character={character} />}
-        {view === 'classic' && <ClassicView character={character} derived={derived} />}
+        <Suspense
+          fallback={
+            <div className="py-12 text-center text-sm font-display text-ink-faded">
+              Loading tab…
+            </div>
+          }
+        >
+          {view === 'dashboard' && <DashboardView character={character} derived={derived} />}
+          {view === 'features' && <FeaturesView character={character} derived={derived} />}
+          {view === 'equipment' && <EquipmentView character={character} derived={derived} />}
+          {view === 'grimoire' && <GrimoireView character={character} derived={derived} />}
+          {view === 'actions' && <ActionEconomyView character={character} derived={derived} />}
+          {view === 'notes' && <NotesView character={character} />}
+          {view === 'classic' && <ClassicView character={character} derived={derived} />}
+        </Suspense>
       </main>
 
       <CharacterCreatorDialog
